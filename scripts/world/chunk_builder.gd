@@ -1127,18 +1127,31 @@ func _pick_species(weighted: Array, x: float, z: float, roll: float) -> String:
 
 
 # Rocks (more on slopes and by the creek), fallen logs and stumps in the woods: at most one thing per cell, from the cell's own hash.
-func _wild_prop(_c: Vector2i, cx: int, cz: int, mx: float, mz: float, out: Dictionary, batch: MeshBatch) -> void:
-	if absf(mx) > WorldPlan.HALF - 4.0 or absf(mz) > WorldPlan.HALF - 4.0:
+func _wild_prop(_c: Vector2i, cx: int, cz: int, _mx: float, _mz: float, out: Dictionary, batch: MeshBatch) -> void:
+	var w := wild_prop_in_cell(cx, cz)
+	if w.is_empty():
 		return
+	var xf := Transform3D(Basis(Vector3.UP, float(w.yaw)).scaled(Vector3.ONE * float(w.scale)), w.pos)
+	PropKit.add(batch, w.kind, xf, -1)
+	_prop_collision(out, w.kind, xf, float(w.scale))
+
+
+# What stands in one wild cell (WILD_CELL metres square), if anything: {kind, pos, yaw, scale}, or {}. Everything here is a pure function of the
+# cell and the plan, so tools and games can ask where the rocks, logs and stumps are without building a chunk.
+func wild_prop_in_cell(cx: int, cz: int) -> Dictionary:
+	var mx := (cx + 0.5) * WILD_CELL
+	var mz := (cz + 0.5) * WILD_CELL
+	if absf(mx) > WorldPlan.HALF - 4.0 or absf(mz) > WorldPlan.HALF - 4.0:
+		return {}
 	var roll := Geo.hash01(cx, cz, 201)
 	if roll > 0.06:
-		return
+		return {}
 	var x := (cx + 0.15 + 0.7 * Geo.hash01(cx, cz, 203)) * WILD_CELL
 	var z := (cz + 0.15 + 0.7 * Geo.hash01(cx, cz, 205)) * WILD_CELL
 	if plan.occ.has(x, z, OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR):
-		return
+		return {}
 	if _underwater(x, z, plan.terrain.height(x, z)):
-		return
+		return {}
 	var forest := plan.forest_at(x, z)
 	var slope := plan.terrain.slope(x, z, 3.0)
 	var kind := ""
@@ -1155,11 +1168,19 @@ func _wild_prop(_c: Vector2i, cx: int, cz: int, mx: float, mz: float, out: Dicti
 		kind = "stump"
 		scale = 0.8 + 0.5 * Geo.hash01(cx, cz, 209)
 	else:
-		return
-	var yaw := Geo.hash01(cx, cz, 211) * TAU
-	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale), Vector3(x, plan.terrain.height(x, z), z))
-	PropKit.add(batch, kind, xf, -1)
-	_prop_collision(out, kind, xf, scale)
+		return {}
+	return {"kind": kind, "pos": Vector3(x, plan.terrain.height(x, z), z), "yaw": Geo.hash01(cx, cz, 211) * TAU, "scale": scale}
+
+
+# Every wild rock, log and stump whose cell lies in a rectangle of the world (metres).
+func wild_props_in(rect: Rect2) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for cz in range(int(floor(rect.position.y / WILD_CELL)), int(ceil(rect.end.y / WILD_CELL))):
+		for cx in range(int(floor(rect.position.x / WILD_CELL)), int(ceil(rect.end.x / WILD_CELL))):
+			var w := wild_prop_in_cell(cx, cz)
+			if not w.is_empty():
+				out.append(w)
+	return out
 
 
 # The near part: every wild plant built into the chunk's one foliage mesh (a whole wood is a single draw call), trunks you can bump into,

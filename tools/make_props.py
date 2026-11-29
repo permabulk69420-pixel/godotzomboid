@@ -77,7 +77,8 @@ class Prop(Part):
         ring1 = [Vector((x1, v.y, v.z)) for v in ring0]
         for k in range(n):
             k2 = (k + 1) % n
-            self.quad4(ring0[k], ring1[k], ring1[k2], ring0[k2], mat)
+            # outward facing: (b - a) x (d - a) must point away from the axis, so the first edge goes round the ring and the second along x
+            self.quad4(ring0[k], ring0[k2], ring1[k2], ring1[k], mat)
         c0 = Vector((x0, cy, cz))
         c1 = Vector((x1, cy, cz))
         for k in range(n):

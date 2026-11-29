@@ -108,6 +108,24 @@ func _add_at_prop(name: String, kind: String, nth: int, dist: float, lift: float
 		count += 1
 
 
+# A view of the first wild rock, log or stump of a kind found within `radius` metres of a point, from `dist` metres away, `lift` above the ground.
+func _add_wild_prop(name: String, kind: String, around: Vector2, radius: float, dist: float, lift: float, look_up: float = 0.3) -> void:
+	var builder := ChunkBuilder.new(world.plan)
+	var best: Dictionary = {}
+	var best_d := INF
+	for w: Dictionary in builder.wild_props_in(Rect2(around - Vector2(radius, radius), Vector2(radius, radius) * 2.0)):
+		var d := Vector2((w.pos as Vector3).x, (w.pos as Vector3).z).distance_to(around)
+		if w.kind == kind and d < best_d:
+			best = w
+			best_d = d
+	if best.is_empty():
+		return
+	var pos: Vector3 = best.pos
+	var from := pos + Vector3(sin(0.7), 0.0, cos(0.7)) * dist
+	from.y = _ground(from.x, from.z) + lift
+	_add(name, from, pos + Vector3(0.0, look_up, 0.0))
+
+
 # A view from just inside the front door of the nth building of a kind, looking into it, and one from outside.
 func _add_building(name: String, key: String, nth: int, inside: Vector3, look: Vector3, outside: Vector3 = Vector3.ZERO, look_out: Vector3 = Vector3.ZERO) -> void:
 	var count := 0
@@ -196,6 +214,10 @@ func _plan_shots() -> void:
 	_add_at_prop("prop_tower", "water_tower", 0, 60.0, 1.7, 15.0)
 	_add_at_prop("prop_bus", "bus_stop", 1, 9.0, 1.7, 1.2)
 	_add_at_prop("prop_dumpster", "dumpster", 2, 9.0, 1.7, 0.8)
+	_add_at_prop("prop_hay", "hay_bale", 0, 5.0, 1.5, 0.6)
+	_add_wild_prop("prop_log", "log", Vector2(-480.0, 100.0), 150.0, 5.0, 1.5)
+	_add_wild_prop("prop_stump", "stump", Vector2(-480.0, 100.0), 150.0, 4.0, 1.4)
+	_add_wild_prop("prop_rock", "rock_b", Vector2(-340.0, -300.0), 200.0, 6.0, 1.5)
 	# road markings
 	_add("marks_main", _eye(300, -22, 1.7), _eye(340, -22, 0.6))
 	_add("marks_wedge", _eye(318, -8, 3.5), _eye(318, -22, 0.0))
