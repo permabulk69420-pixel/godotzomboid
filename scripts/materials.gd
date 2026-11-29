@@ -282,8 +282,9 @@ static func glass() -> StandardMaterial3D:
 # for the first time while you are walking about. (Returns Callables.)
 static func preload_steps() -> Array:
 	var steps: Array = []
-	for kind in ["lawn", "asphalt", "footpath", "siding", "brick", "stucco", "shingles", "paving", "gravel", "dirt", "driveway", "plaster",
-			"metal_wall", "metal_roof", "tile_roof", "concrete_wall", "factory_brick", "cladding", "concrete_floor", "checker_tiles", "shutter", "forest_floor", "dry_grass", "rock", "sand"]:
+	# only what the world really draws (a texture that is never drawn would still cost video memory and start-up time)
+	for kind in ["asphalt", "footpath", "siding", "brick", "stucco", "shingles", "paving", "gravel", "dirt", "plaster",
+			"metal_wall", "metal_roof", "concrete_wall", "factory_brick", "cladding", "concrete_floor", "checker_tiles", "sand"]:
 		if _info_has(kind):
 			steps.append(func(): tinted(kind))
 	steps.append(func(): ground())
