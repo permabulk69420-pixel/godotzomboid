@@ -116,7 +116,8 @@ static func level_buildings(plan: WorldPlan) -> void:
 		if lot.building == "":
 			continue
 		var fp: Dictionary = lot.footprint
-		plan.terrain.add_pad(fp.centre, lot.xaxis, float(fp.hw) + 0.9, float(fp.hd) + 0.9, float(lot.h), 3.0)
+		var margin := 0.15 if lot.get("urban", false) else 0.9            # shops that share walls must not level each other's ends
+		plan.terrain.add_pad(fp.centre, lot.xaxis, float(fp.hw) + margin, float(fp.hd) + margin, float(lot.h), 3.0)
 
 
 static func _pick(rng: RandomNumberGenerator, weighted: Array) -> String:
@@ -143,8 +144,9 @@ static func _try_lot(plan: WorldPlan, ctx: Dictionary, key: String, entry: Dicti
 	# (the probe starts a little way in, because the grid's 2 m cells make the first one beside the corridor unreliable)
 	var max_depth: float = prm.get("max_depth", 34.0)
 	var run := occ.free_run(front_pt + out * 2.5, out, max_depth + 3.0, BLOCKERS)
-	run = minf(run, occ.free_run((ctx.a as Vector2) + (ctx.out0 as Vector2) * 2.5, ctx.out0, max_depth + 3.0, SIDE_BLOCKERS))      # and along each side,
-	run = minf(run, occ.free_run((ctx.b as Vector2) + (ctx.out1 as Vector2) * 2.5, ctx.out1, max_depth + 3.0, SIDE_BLOCKERS))      # so lots do not overlap
+	var along := ((ctx.b as Vector2) - (ctx.a as Vector2)).normalized()
+	run = minf(run, occ.free_run((ctx.a as Vector2) + along * 1.3 + (ctx.out0 as Vector2) * 2.5, ctx.out0, max_depth + 3.0, SIDE_BLOCKERS))      # and just inside each side
+	run = minf(run, occ.free_run((ctx.b as Vector2) - along * 1.3 + (ctx.out1 as Vector2) * 2.5, ctx.out1, max_depth + 3.0, SIDE_BLOCKERS))      # (a lot's own neighbours share its edge)
 	var depth := minf(max_depth, run + 2.5 - 1.2)
 	var lot := {"road": ctx.road, "side": ctx.side, "s0": ctx.s0, "s1": ctx.s1, "frontage": (ctx.b as Vector2).distance_to(ctx.a), "building": "",
 		"district": prm.get("district", 0), "urban": urban, "zone": prm.get("zone", ""), "yard": prm.get("yard", "lawn"),
