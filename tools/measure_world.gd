@@ -23,12 +23,20 @@ var breakdown_names: Array = []
 var breakdown_base := {}
 var breakdown_rows: Array = []
 var load_started := 0
+var custom_views: Array = []
+var only_views := false
 
 
 func _initialize() -> void:
 	var size := Vector2i(480, 270)
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--n="):
+		if arg.begins_with("--view="):                       # --view=name:x,z,dx,dz  measures just this place (repeatable); with --only-views nothing else
+			var parts := arg.get_slice("=", 1).split(":")
+			var v := parts[1].split(",")
+			custom_views.append({"name": parts[0], "p": Vector2(float(v[0]), float(v[1])), "look": Vector2(float(v[2]), float(v[3])).normalized()})
+		elif arg == "--only-views":
+			only_views = true
+		elif arg.begins_with("--n="):
 			wanted = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--budget="):
 			budget_calls = int(arg.get_slice("=", 1))
@@ -67,6 +75,9 @@ func _process(_delta: float) -> bool:
 
 func _plan_views() -> void:
 	var plan := world.plan
+	views.append_array(custom_views)
+	if only_views:
+		return
 	var candidates: Array = []
 	for r: Dictionary in plan.net.roads:
 		var secs: PackedVector2Array = r.sec_pos
