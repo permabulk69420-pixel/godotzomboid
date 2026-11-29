@@ -11,7 +11,7 @@ const GLB := "res://assets/props/props.glb"
 const JSON_PATH := "res://assets/props/props.json"
 
 const COLOURS := {
-	"p_metal": Color(0.42, 0.44, 0.47), "p_wood": Color(0.34, 0.24, 0.15), "p_red": Color(0.52, 0.07, 0.05), "p_white": Color(0.78, 0.78, 0.74),
+	"p_metal": Color(0.42, 0.44, 0.47), "p_wood": Color(0.34, 0.24, 0.15), "p_red": Color(0.42, 0.05, 0.04), "p_white": Color(0.78, 0.78, 0.74),
 	"p_yellow": Color(0.80, 0.62, 0.10), "p_green": Color(0.13, 0.28, 0.17), "p_blue": Color(0.12, 0.22, 0.44), "p_dark": Color(0.10, 0.10, 0.11),
 	"p_concrete": Color(0.55, 0.53, 0.50), "p_stone": Color(0.48, 0.48, 0.46), "p_plastic": Color(0.20, 0.45, 0.25), "p_glass": Color(0.17, 0.23, 0.27),
 	"p_straw": Color(0.72, 0.60, 0.30), "p_rust": Color(0.45, 0.24, 0.14), "p_orange": Color(0.88, 0.45, 0.10),
@@ -28,7 +28,7 @@ const MAIN_COLOURS := {
 	"boat": [Color(0.85, 0.85, 0.82), Color(0.15, 0.30, 0.50), Color(0.16, 0.36, 0.24), Color(0.62, 0.15, 0.12)],
 	"tower": [Color(0.72, 0.74, 0.76), Color(0.60, 0.68, 0.74), Color(0.78, 0.76, 0.70)],
 	"signal": [Color(0.30, 0.30, 0.32)],
-	"stop": [Color(0.50, 0.05, 0.04)],
+	"stop": [Color(0.36, 0.03, 0.025)],
 	"bus": [Color(0.15, 0.30, 0.52), Color(0.55, 0.14, 0.10), Color(0.16, 0.36, 0.24)],
 	"pole": [Color(0.40, 0.28, 0.18)],
 	"bench": [Color(0.20, 0.30, 0.22)],

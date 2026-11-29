@@ -561,8 +561,8 @@
     2.5,
     -0.6
    ],
-   "triangles": 18144,
-   "lod_triangles": 262
+   "triangles": 18304,
+   "lod_triangles": 272
   },
   {
    "id": 1,
@@ -1125,8 +1125,8 @@
     0.0,
     -0.0
    ],
-   "triangles": 16888,
-   "lod_triangles": 258
+   "triangles": 17032,
+   "lod_triangles": 268
   },
   {
    "id": 2,
@@ -1689,8 +1689,8 @@
     2.5,
     -0.6
    ],
-   "triangles": 17284,
-   "lod_triangles": 264
+   "triangles": 17444,
+   "lod_triangles": 274
   },
   {
    "id": 3,
@@ -2903,8 +2903,8 @@
     2.5,
     -1.2
    ],
-   "triangles": 17736,
-   "lod_triangles": 256
+   "triangles": 17896,
+   "lod_triangles": 266
   },
   {
    "id": 5,
@@ -3467,8 +3467,8 @@
     0.0,
     -1.2
    ],
-   "triangles": 17564,
-   "lod_triangles": 256
+   "triangles": 17724,
+   "lod_triangles": 266
   },
   {
    "id": 6,
@@ -4031,8 +4031,8 @@
     2.5,
     -0.6
    ],
-   "triangles": 16302,
-   "lod_triangles": 248
+   "triangles": 16446,
+   "lod_triangles": 258
   },
   {
    "id": 7,
@@ -4681,8 +4681,8 @@
     2.85,
     -0.0
    ],
-   "triangles": 17432,
-   "lod_triangles": 186
+   "triangles": 17592,
+   "lod_triangles": 196
   }
  ]
 }

@@ -409,6 +409,18 @@ def make_house(index):
     # roof over the house
     ridge_z = gable_roof(ext, -W / 2, W / 2, 0.0, D, TOP, ridge)
 
+    # a chimney on most of them (its own random stream, so nothing else about the house changes)
+    crng = random.Random(7000 + index)
+    chimney_at = None
+    if crng.random() < 0.65:
+        if ridge == "x":
+            chimney_at = (crng.choice([-1, 1]) * W * crng.uniform(0.18, 0.32), D / 2)
+        else:
+            chimney_at = (0.0, D * crng.uniform(0.3, 0.7))
+        cx, cy = chimney_at
+        ext.box((cx - 0.3, cy - 0.3, TOP - 0.1), (cx + 0.3, cy + 0.3, ridge_z + 0.9), "porch", 0.5)
+        ext.box((cx - 0.36, cy - 0.36, ridge_z + 0.9), (cx + 0.36, cy + 0.36, ridge_z + 0.98), "trim", 0.5)
+
     # Occluders for the game's occlusion culling: the solid parts of the outer walls (window and door holes left open, so whatever
     # can be seen through them still is), and the gable ends. Triangles in this file's coordinates.
     occ = []
@@ -480,6 +492,8 @@ def make_house(index):
             off = -0.03 * inward
             lod.wall_rect(facing, c + off, o[0], o[1], o[2], o[3], "door" if o[2] <= FLOOR + 0.01 else "glass_lod")
     gable_roof(lod, -W / 2, W / 2, 0.0, D, TOP, ridge)
+    if chimney_at is not None:
+        lod.box((chimney_at[0] - 0.3, chimney_at[1] - 0.3, TOP - 0.1), (chimney_at[0] + 0.3, chimney_at[1] + 0.3, ridge_z + 0.98), "porch", 1.0)
     if porch:
         pw, pd = 3.4, 1.9
         shed_roof(lod, door_x - pw / 2 - 0.2, door_x + pw / 2 + 0.2, 0.0, pd + 0.25, TOP - 0.45, TOP - 0.62)
