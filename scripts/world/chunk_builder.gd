@@ -230,7 +230,8 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 				col.a = 1.0 - earth * 0.85                              # the ground shader blends lawn into forest floor by this
 			b.vertex(Vector3(x, h[k], z), nrm, Vector2(x, z), col)
 			if not far:
-				map[j * n + i] = h[k]
+				# the lake is too deep to wade: the walkable ground rises like a cliff where it is more than knee-deep (the picture is unchanged)
+				map[j * n + i] = float(plan.lake.level) + 6.0 if (not plan.lake.is_empty() and h[k] < float(plan.lake.level) - 0.55 and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r)) else h[k]
 	for j in cells:
 		for i in cells:
 			var a := base + j * n + i
