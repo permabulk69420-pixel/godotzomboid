@@ -24,6 +24,7 @@ var noise_a := FastNoiseLite.new()
 var noise_b := FastNoiseLite.new()
 var noise_c := FastNoiseLite.new()
 var blobs: Array = []              # {c: Vector2, r: float, h: float} smooth hills (+) and basins (-)
+var tilt := Vector2.ZERO           # overall slope: metres of rise per metre east (x) and per metre south (y)
 var wild_grid := PackedFloat32Array()   # 0 = built-up (calm ground) .. 1 = wild (rolling ground), one value per 32 m cell
 var grid_n := 0
 var segs := PackedFloat32Array()
@@ -81,7 +82,7 @@ func wildness(x: float, z: float) -> float:
 
 
 func base_height(x: float, z: float) -> float:
-	var h := 0.0
+	var h := tilt.x * x + tilt.y * z
 	for blob: Dictionary in blobs:
 		var c: Vector2 = blob.c
 		var dx := x - c.x
@@ -146,16 +147,17 @@ func _cell_of(v: float) -> int:
 	return clampi(int(floor((v + half) / GRID_CELL)), 0, grid_n - 1)
 
 
-# The ground height at (x, z), stamps included: water channels first, then lot pads, then roads (a road always wins where they overlap).
+# The ground height at (x, z), stamps included: lot pads, then roads (a road wins where they overlap), then water channels last (so a
+# creek always cuts through a bridge's approach rather than being filled in by it).
 func height(x: float, z: float) -> float:
 	var h := base_height(x, z)
 	var cell := _cell_of(z) * grid_n + _cell_of(x)
 	var seg_list: PackedInt32Array = _cells[cell]
-	h = _apply_nearest(h, seg_list, K_CHANNEL, x, z)
 	var pad_list: PackedInt32Array = _pad_cells[cell]
 	for i in pad_list:
 		h = _apply_pad(h, x, z, i * PAD_STRIDE)
-	return _apply_nearest(h, seg_list, K_ROAD, x, z)
+	h = _apply_nearest(h, seg_list, K_ROAD, x, z)
+	return _apply_nearest(h, seg_list, K_CHANNEL, x, z)
 
 
 # Of all the strip stamps of one kind that reach the point, only the one it is nearest to (relative to its reach) applies. Applying them

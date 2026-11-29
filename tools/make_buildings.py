@@ -143,8 +143,161 @@ def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stu
     return b
 
 
+def balcony(b, x0, x1, level, depth=1.3):
+    """A slab with a railing standing out from the front wall at the given storey (for show, you cannot step onto it)."""
+    zf = b.levels[level]["floor"]
+    for part in (b.ext, b.lod):
+        part.box((x0, -depth, zf - 0.22), (x1, 0.0, zf - 0.02), "trim", 0.5)
+    b.ext.box((x0, -depth, zf), (x1, -depth + 0.05, zf + 1.0), "trim", 0.5)
+    b.ext.box((x0, -depth, zf), (x0 + 0.05, 0.0, zf + 1.0), "trim", 0.5)
+    b.ext.box((x1 - 0.05, -depth, zf), (x1, 0.0, zf + 1.0), "trim", 0.5)
+    b.extra_min_z = max(b.extra_min_z, depth)
+
+
+def sign_board(b, x0, x1, z0, z1, y_front=-0.03, depth=0.12):
+    """A flat sign board standing proud of the front wall (painted in the building's accent colour)."""
+    for part in (b.ext, b.lod):
+        part.box((x0, y_front - depth, z0), (x1, y_front, z1), "sign", 0.5)
+
+
+def apartment(seed, storeys=3, length=22.0, depth=12.6, mirror=False, walls=("brick", "factory_brick", "stucco", "concrete_wall")):
+    """A walk-up block: a central hall with two stair shafts (flights alternate), a flat on each side of it on every floor."""
+    b = Building("apartment", seed)
+    t = T
+    L, D = length, depth
+    xc = L / 2
+    xw, xe = xc - 1.5, xc + 1.5
+    ya, yb = 4.4, 8.9
+    y_mid = 6.3
+    Dt = D - t
+    for k in range(storeys):
+        rooms = []
+        # the core
+        rooms.append(Room("hall_f", "hall", xw, t, xe, ya, "floor_tiles"))
+        rooms.append(Room("hall_b", "hall", xw, yb, xe, Dt, "floor_tiles"))
+        west_start = (k % 2 == 0)           # a flight starts in the west shaft on even floors, the east shaft on odd ones
+        for name, x0, x1, side_w in (("stairsW", xw, xc, True), ("stairsE", xc, xe, False)):
+            starts = (k < storeys - 1) and (side_w == west_start)
+            arrives = (k > 0) and (side_w == (not west_start))        # the previous floor's flight arrives here
+            if starts:
+                rooms.append(Room(name, "stairs", x0, ya, x1, yb, "floor_tiles", ceiling=False))
+            elif arrives:
+                rooms.append(Room(name, "stairs", x0, ya, x1, yb, void=True))
+            else:
+                rooms.append(Room(name, "closet", x0, ya, x1, yb, "floor_tiles"))
+        # the flats
+        for sd, x0, x1 in (("W", t, xw), ("E", xe, L - t)):
+            rooms.append(Room("living" + sd, "living", x0, t, x1, y_mid))
+            bath_w = 2.6
+            if sd == "W":
+                rooms.append(Room("bed" + sd, "bedroom", x0, y_mid, x1 - bath_w, Dt))
+                rooms.append(Room("bath" + sd, "bath", x1 - bath_w, y_mid, x1, Dt, "floor_tiles"))
+            else:
+                rooms.append(Room("bed" + sd, "bedroom", x0 + bath_w, y_mid, x1, Dt))
+                rooms.append(Room("bath" + sd, "bath", x0, y_mid, x0 + bath_w, Dt, "floor_tiles"))
+        b.add_level(rooms)
+    for k in range(storeys):
+        for sd, xs in (("W", xw), ("E", xe)):
+            b.connect(k, "living" + sd, "hall_f", 2.3, 0.95)
+            b.connect(k, "bed" + sd, "hall_b", (yb + Dt) / 2, 0.95)
+            b.connect(k, "living" + sd, "bed" + sd, (t + 1.6) if sd == "W" else (L - t - 1.6), 0.9)
+            b.connect(k, "living" + sd, "bath" + sd, (xw - 1.3) if sd == "W" else (xe + 1.3), 0.8)
+        west_start = (k % 2 == 0)
+        if k < storeys - 1:
+            if west_start:
+                b.connect(k, "hall_f", "stairsW", (xw + xc) / 2, 1.1)
+            else:
+                b.connect(k, "hall_b", "stairsE", (xc + xe) / 2, 1.1)
+        if k > 0:
+            if west_start:                           # the previous (odd) floor's flight came up the east shaft, arriving at the front
+                b.connect(k, "hall_f", "stairsE", (xc + xe) / 2, 1.1)
+            else:
+                b.connect(k, "hall_b", "stairsW", (xw + xc) / 2, 1.1)
+        # the two shafts connect to the halls at their other ends too, so the flight to the next floor can be reached from the landing
+    b.ext_door(0, "hall_f", "S", xc, 1.5, main=True)
+    b.build_walls()
+    b.build_floors()
+    for k in range(storeys - 1):
+        if k % 2 == 0:
+            b.stairs(k, "stairsW", "+y")
+        else:
+            b.stairs(k, "stairsE", "-y")
+    for k, lv in enumerate(b.levels):
+        for r in lv["rooms"]:
+            {"living": lambda: living_room(b, k, r), "bedroom": lambda: bedroom(b, k, r), "bath": lambda: bathroom(b, k, r)}.get(r.kind, lambda: None)()
+    top = b.levels[-1]["ceil"]
+    b.roof_flat(0.0, L, 0.0, D, top, 0.8)
+    for k in range(1, storeys):
+        for x0 in (t + 1.2, xe + 1.2):
+            balcony(b, x0, x0 + 3.4, k)
+    b.awning(xc - 1.8, xc + 1.8, 0.0, 1.6, b.levels[0]["ceil"] - 0.2, b.levels[0]["ceil"] - 0.55)
+    b.roof_kind = "shingles"
+    b.walls_allowed = list(walls)
+    b.porch = False
+    return b
+
+
+def shop(seed, width=8.0, depth=14.0, party=True, walls=("brick", "factory_brick", "stucco", "concrete_wall"), door_at=0.0):
+    """A downtown shop with a flat above: storefront with a door and big windows, an awning and a sign; sales floor and storeroom below."""
+    b = Building("shop", seed)
+    t = T
+    W, D = width, depth
+    Wt, Dt = W - t, D - t
+    ys = 8.8
+    stair_w = 1.3
+    g = b.add_level([
+        Room("shop", "shop", t, t, Wt, ys, "floor_checker"),
+        Room("store", "store", t, ys, Wt - stair_w, Dt, "floor_concrete"),
+        Room("stairs", "stairs", Wt - stair_w, ys, Wt, Dt, "floor_concrete", ceiling=False),
+    ])
+    u = b.add_level([
+        Room("living", "living", t, t, Wt, ys),
+        Room("bed", "bedroom", t, ys, Wt - stair_w, Dt),
+        Room("void", "stairs", Wt - stair_w, ys, Wt, Dt, void=True),
+    ])
+    dx = W / 2 + door_at
+    b.ext_door(g, "shop", "S", dx, 1.15, main=True)
+    b.connect(g, "shop", "store", (t + Wt - stair_w) / 2, 1.1)
+    b.connect(g, "store", "stairs", (ys + Dt) / 2 + 1.0, 0.9)
+    b.connect(u, "living", "bed", (t + Wt - stair_w) / 2, 0.9)
+    b.connect(u, "living", "void", Wt - stair_w / 2, 0.9)
+    b.facade(g, "S", mode="storefront", margin=0.35, sill=0.45, head=2.6)
+    b.facade(g, "N", mode="none")
+    b.facade(u, "S", width=1.3, gap=1.0, margin=0.8)
+    if party:
+        for k in (g, u):
+            b.facade(k, "W", mode="none")
+            b.facade(k, "E", mode="none")
+    b.build_walls()
+    b.build_floors()
+    b.stairs(g, "stairs", "-y")
+    # the shop: a counter at the back, shelves down both sides, a display table
+    b.put(g, (t + 0.3, ys - 1.0, 0), (t + 3.0, ys - 0.3, 1.05), "counter")
+    b.put(g, (t + 0.05, 1.2, 0), (t + 0.5, ys - 2.0, 1.9), "furn_wood")
+    b.put(g, (Wt - 0.5, 1.2, 0), (Wt - 0.05, ys - 2.0, 1.9), "furn_wood")
+    b.put(g, (W / 2 - 0.9, 3.0, 0), (W / 2 + 0.9, 4.2, 0.85), "furn_wood")
+    # the storeroom
+    b.put(g, (t + 0.1, ys + 0.1, 0), (t + 2.4, ys + 0.8, 1.6), "metal")
+    b.put(g, (t + 0.1, Dt - 1.0, 0), (Wt - stair_w - 0.2, Dt - 0.1, 2.0), "metal")
+    living_room(b, u, b.room(u, "living"))
+    bedroom(b, u, b.room(u, "bed"))
+    top = b.levels[-1]["ceil"]
+    b.roof_flat(0.0, W, 0.0, D, top, 0.9)
+    gz = b.levels[0]["ceil"]
+    b.awning(0.5, W - 0.5, 0.0, 1.4, gz - 0.05, gz - 0.55)
+    sign_board(b, 0.7, W - 0.7, gz + 0.1, gz + 0.8)
+    b.roof_kind = "shingles"
+    b.walls_allowed = list(walls)
+    return b
+
+
 BLUEPRINTS = {
     "twostorey_a": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=11, ridge="x")),
+    "apartment_a": dict(fn=apartment, type="apartment", kwargs=dict(seed=21, storeys=3, length=22.0)),
+    "apartment_b": dict(fn=apartment, type="apartment", kwargs=dict(seed=22, storeys=4, length=24.0, depth=13.0), mirror=True),
+    "shop_a": dict(fn=shop, type="shop", kwargs=dict(seed=31, width=7.4)),
+    "shop_b": dict(fn=shop, type="shop", kwargs=dict(seed=32, width=9.0, door_at=-1.8)),
+    "shop_c": dict(fn=shop, type="shop", kwargs=dict(seed=33, width=8.0, door_at=1.5), mirror=True),
 }
 
 

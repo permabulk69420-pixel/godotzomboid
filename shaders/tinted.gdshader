@@ -20,6 +20,7 @@ uniform float normal_strength = 1.0;
 uniform float roughness_mul = 1.0;
 uniform float plain_roughness = 0.7;
 uniform bool textured = true;
+uniform float specular_amount : hint_range(0.0, 1.0) = 0.5;    // 0 for things that should never glint (the far-away trees)
 
 void fragment() {
 	vec3 tint = texelFetch(palette, ivec2(int(UV2.x + 0.5), 0), 0).rgb;
@@ -50,4 +51,5 @@ void fragment() {
 		ALBEDO = tint * shade;
 		ROUGHNESS = plain_roughness;
 	}
+	SPECULAR = specular_amount;
 }

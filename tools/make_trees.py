@@ -36,6 +36,14 @@ VARIANTS = [
     dict(name="dead_a", kind="dead", seed=53, trunk_h=2.6, trunk_r=0.20, limbs=5, depth=4, limb_len=3.2, card=0.0, per_tip=0, fill=0),
     dict(name="bush_a", kind="bush", seed=61, radius=0.75, centre=0.65, cards=26, card=1.0),
     dict(name="bush_b", kind="bush", seed=67, radius=1.05, centre=0.85, cards=38, card=1.25),
+    # woodland: cheaper trees (a few hundred triangles each) for the many that fill a forest
+    dict(name="oak_f", kind="forest", seed=71, trunk_h=2.3, trunk_r=0.22, limbs=4, depth=2, limb_len=3.6, card=2.5, per_tip=1, fill=16),
+    dict(name="birch_f", kind="forest", seed=73, trunk_h=3.6, trunk_r=0.11, limbs=3, depth=2, limb_len=2.4, card=1.7, per_tip=1, fill=10, tint=(1.1, 1.15, 0.85)),
+    dict(name="pine_a", kind="conifer", seed=79, height=13.0, radius=2.7, whorls=14),
+    dict(name="pine_b", kind="conifer", seed=83, height=9.5, radius=2.3, whorls=11),
+    dict(name="spruce_a", kind="conifer", seed=89, height=17.0, radius=2.5, whorls=19),
+    dict(name="shrub_c", kind="bush", seed=91, radius=1.35, centre=0.8, cards=20, card=1.35),
+    dict(name="fern_a", kind="bush", seed=97, radius=0.6, centre=0.22, cards=9, card=0.8, tint=(0.8, 1.0, 0.75)),
 ]
 
 
@@ -115,7 +123,7 @@ def tube(mesh, pts, radii, sides, colour_at):
 
 # ---- foliage -----------------------------------------------------------------------------------------------------------------------
 
-def card(mesh, rng, centre, size, outward, crown_centre, crown_radius, crown_bottom, crown_top):
+def card(mesh, rng, centre, size, outward, crown_centre, crown_radius, crown_bottom, crown_top, tint=(1.0, 1.0, 1.0)):
     """A square card showing a clump of leaves, roughly facing out of the crown, with crown-shaped normals and shading."""
     n = (outward.normalized() + Vector((rng.gauss(0, 0.6), rng.gauss(0, 0.6), rng.gauss(0, 0.6)))).normalized()
     u = n.orthogonal().normalized()
@@ -131,12 +139,37 @@ def card(mesh, rng, centre, size, outward, crown_centre, crown_radius, crown_bot
         outer = min(1.0, radial.length / max(crown_radius, 0.1))
         height = (c.z - crown_bottom) / max(crown_top - crown_bottom, 0.1)
         light = max(0.0, min(1.0, 0.25 + 0.45 * outer + 0.35 * height))
-        idx.append(mesh.add_vert(c, normal, (light, light, light, 1.0)))
+        idx.append(mesh.add_vert(c, normal, (light * tint[0], light * tint[1], light * tint[2], 1.0)))
         mesh.uvs.append(t)
     mesh.faces.append(idx)
 
 
+def make_conifer(v):
+    """A pine or spruce: a straight tapering trunk and whorls of drooping leaf cards, wide at the bottom and narrowing to the tip."""
+    rng = random.Random(v["seed"])
+    wood, leaves = Mesh(), Mesh()
+    h, r, n = v["height"], v["radius"], v["whorls"]
+    pts = [Vector((rng.gauss(0, 0.04) * i, rng.gauss(0, 0.04) * i, h * 0.96 * i / 6)) for i in range(7)]
+    radii = [0.30 * (1.0 - 0.9 * i / 6) for i in range(7)]
+    tube(wood, pts, radii, 6, lambda p: (0.85, 0.85, 0.85, 1.0))
+    centre = Vector((0, 0, h * 0.5))
+    for i in range(n):
+        t = i / max(n - 1, 1)
+        z = h * 0.16 + h * 0.8 * t
+        rad = r * (1.0 - t) ** 0.85 + 0.25
+        count = 7 if t < 0.5 else (6 if t < 0.8 else 4)
+        for k in range(count):
+            a = math.tau * (k + rng.uniform(-0.25, 0.25) + 0.5 * (i % 2)) / count
+            outward = Vector((math.cos(a), math.sin(a), -0.42))
+            pos = Vector((0, 0, z)) + Vector((math.cos(a), math.sin(a), 0)) * rad * 0.5 + Vector((0, 0, -0.15 * rad))
+            card(leaves, rng, pos, rad * 1.25 + 0.4, outward, centre, r + 0.5, 0.0, h, tint=(0.52, 0.72, 0.5))
+    info = {"name": v["name"], "kind": "conifer", "height": round(h, 2), "crown_radius": round(r, 2), "trunk_radius": 0.3}
+    return wood, leaves, info
+
+
 def make_variant(v):
+    if v["kind"] == "conifer":
+        return make_conifer(v)
     rng = random.Random(v["seed"])
     wood, leaves = Mesh(), Mesh()
     info = {"name": v["name"], "kind": v["kind"]}
@@ -147,7 +180,7 @@ def make_variant(v):
             d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), abs(rng.gauss(0, 0.8)))).normalized()
             pos = centre + d * r * rng.uniform(0.35, 0.85)
             pos.z = max(pos.z, v["card"] * 0.3)
-            card(leaves, rng, pos, v["card"] * rng.uniform(0.8, 1.15), d, centre, r, 0.0, centre.z + r)
+            card(leaves, rng, pos, v["card"] * rng.uniform(0.8, 1.15), d, centre, r, 0.0, centre.z + r, v.get("tint", (1.0, 1.0, 1.0)))
         # a few stems
         for k in range(5):
             d = Vector((rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5), 1)).normalized()
@@ -192,13 +225,13 @@ def make_variant(v):
             for k in range(v["per_tip"]):
                 offset = Vector((rng.gauss(0, 0.35), rng.gauss(0, 0.35), rng.gauss(0, 0.25)))
                 outward = (pos - crown_centre) + d * 0.5
-                card(leaves, rng, pos + offset, v["card"] * rng.uniform(0.8, 1.2), outward, crown_centre, crown_radius, crown_bottom, crown_top)
+                card(leaves, rng, pos + offset, v["card"] * rng.uniform(0.8, 1.2), outward, crown_centre, crown_radius, crown_bottom, crown_top, v.get("tint", (1.0, 1.0, 1.0)))
         # fill the inside of the crown so it reads as one mass rather than separate tufts
         for k in range(v["fill"]):
             pos, d = tips[rng.randrange(len(tips))]
             pull = rng.uniform(0.0, 0.55)
             at = pos + (crown_centre - pos) * pull + Vector((rng.gauss(0, 0.5), rng.gauss(0, 0.5), rng.gauss(0, 0.35)))
-            card(leaves, rng, at, v["card"] * rng.uniform(0.9, 1.3), at - crown_centre, crown_centre, crown_radius, crown_bottom, crown_top)
+            card(leaves, rng, at, v["card"] * rng.uniform(0.9, 1.3), at - crown_centre, crown_centre, crown_radius, crown_bottom, crown_top, v.get("tint", (1.0, 1.0, 1.0)))
     info.update(height=round(crown_top if v["per_tip"] else max(p.z for pts, _ in branches for p in pts), 2),
                 crown_radius=round(crown_radius, 2), trunk_radius=round(v["trunk_r"] * 1.3, 3))
     return wood, leaves, info

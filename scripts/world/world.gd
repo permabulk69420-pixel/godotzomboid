@@ -156,7 +156,7 @@ func _begin_warm() -> void:
 		mi.scale = Vector3.ONE * 0.02
 		_warm_node.add_child(mi)
 	# instanced versions (MultiMesh uses its own shader variants)
-	for pair in [[TreeKit.far_mesh, Materials.for_batch("far_arch")], [VegKit.grass_mesh, Materials.foliage_shaded("grass", false)]]:
+	for pair in [[TreeKit.far_mesh, Materials.for_batch("far_tree")], [TreeKit.far_cone, Materials.for_batch("far_tree")], [VegKit.grass_mesh, Materials.foliage_shaded("grass", false)]]:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = pair[0]
@@ -440,7 +440,7 @@ func _step_far(rec: Dictionary) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "far_trees"
 		mmi.multimesh = data.far_mm
-		mmi.material_override = Materials.for_batch("far_arch")
+		mmi.material_override = Materials.for_batch("far_tree")
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		far.add_child(mmi)
 	rec.far_ready = true

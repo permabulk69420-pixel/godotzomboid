@@ -22,18 +22,28 @@ static var keep_batches := false         # tests can ask for the raw batches to 
 var plan: WorldPlan
 var _shapes: Dictionary = {}              # reused simple collision shapes, by size
 var _far_lin: Dictionary = {}             # material kind -> average colour (linear), for the far-away ground
+var _wild_noise := FastNoiseLite.new()    # clumps and clearings in the woods
+var _stand_noise := FastNoiseLite.new()   # which species grow where
 
 
 func _init(world_plan: WorldPlan) -> void:
 	plan = world_plan
 	for kind in ["lawn", "asphalt", "footpath", "paving", "gravel", "dirt", "driveway"]:
 		_far_lin[kind] = Materials.average_linear(kind)
+	_wild_noise.seed = plan.seed_value * 31 + 7
+	_wild_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_wild_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_wild_noise.fractal_octaves = 3
+	_wild_noise.frequency = 0.011
+	_stand_noise.seed = plan.seed_value * 17 + 3
+	_stand_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_stand_noise.frequency = 0.018
 
 
 # Every fixed colour the builder paints with, registered up front (the palette is frozen before worker threads start).
 static func register_palette() -> void:
 	for c in [Color(0.30, 0.31, 0.32), Color(0.9, 0.85, 0.7), Color(0.62, 0.50, 0.38), Color(0.16, 0.30, 0.18), Color(0.55, 0.12, 0.10),
-			Color(0.62, 0.60, 0.56), Color(0.09, 0.11, 0.14)]:
+			Color(0.62, 0.60, 0.56), Color(0.09, 0.11, 0.14), Color(0.42, 0.44, 0.47)]:
 		TintPalette.index_of(c)
 
 
@@ -44,16 +54,18 @@ func build(c: Vector2i, part: int) -> Dictionary:
 
 
 func _items(c: Vector2i) -> Dictionary:
-	return plan.chunk_items.get(c, {"road_ranges": [], "nodes": [], "lots": [], "sites": []})
+	return plan.chunk_items.get(c, {"road_ranges": [], "nodes": [], "lots": [], "sites": [], "water": [], "bridges": []})
 
 
 func _build_far(c: Vector2i) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
 	var out := {"c": c, "part": PART_FAR, "far_ground": MeshBatch.new(), "far_arch": MeshBatch.new(), "far_trees": PackedFloat32Array(), "far_tree_count": 0, "stats": {}}
 	var items := _items(c)
-	var mm := {"__far__": []}
+	var mm := {"__far__": [], "__far_cone__": []}
 	_terrain(c, out, true)
 	_roads(c, out, items, true)
+	_water(c, out, items, true)
+	_bridges(items, out, true)
 	for id: int in items.lots:
 		var lot: Dictionary = plan.lots[id]
 		var rng := _lot_rng(lot)
@@ -65,10 +77,16 @@ func _build_far(c: Vector2i) -> Dictionary:
 			for t: Dictionary in _empty_trees(lot, rng):
 				_add_tree(out, mm, t.kind, t.pos, t.yaw, t.scale, true)
 	_road_trees(items, out, mm, true)
+	for p: Dictionary in _wild_plants(c, false):
+		_add_tree(out, mm, p.kind, p.pos, p.yaw, p.scale, true)
+	# one impostor mesh per chunk: the cone if most of its trees are conifers, the ball otherwise
 	var far_list: Array = mm["__far__"]
+	var cone_list: Array = mm["__far_cone__"]
+	var use_cone := cone_list.size() > far_list.size()
+	far_list.append_array(cone_list)
 	out.far_trees = _pack_transforms(far_list)
 	out.far_tree_count = far_list.size()
-	var tris := (out.far_ground as MeshBatch).triangle_count() + (out.far_arch as MeshBatch).triangle_count() + far_list.size() * 30
+	var tris := (out.far_ground as MeshBatch).triangle_count() + (out.far_arch as MeshBatch).triangle_count() + far_list.size() * 44
 	# the meshes are made here, on the worker, so the main thread only has to hang them on nodes
 	out["meshes"] = []
 	for key in ["far_ground", "far_arch"]:
@@ -78,7 +96,7 @@ func _build_far(c: Vector2i) -> Dictionary:
 	if far_list.size() > 0:
 		var far_mm := MultiMesh.new()
 		far_mm.transform_format = MultiMesh.TRANSFORM_3D
-		far_mm.mesh = TreeKit.far_mesh
+		far_mm.mesh = TreeKit.far_cone if use_cone else TreeKit.far_mesh
 		far_mm.instance_count = far_list.size()
 		far_mm.buffer = out.far_trees
 		out["far_mm"] = far_mm
@@ -98,9 +116,12 @@ func _build_near(c: Vector2i) -> Dictionary:
 	var mm := {}                           # tree kind -> Array of Transform3D, "grass" -> Array
 	_terrain(c, out, false)
 	_roads(c, out, items, false)
+	_water(c, out, items, false)
+	_bridges(items, out, false)
 	for id: int in items.lots:
 		_lot(plan.lots[id], out, mm)
 	_road_props(c, out, items, mm)
+	_wild(c, out, mm)
 	_finish_mms(mm, out)
 	var tris := 0
 	out["meshes"] = []
@@ -211,9 +232,15 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 
 # ---- roads ---------------------------------------------------------------------------------------------------------------------------
 
+# Shade and leaf litter: the ground darkens and turns less yellow under dense cover.
+func _floor_tint(x: float, z: float) -> Color:
+	var f := plan.forest_at(x, z)
+	return Color(1.0, 1.0, 1.0).lerp(Color(0.62, 0.7, 0.55), f)
+
+
 func _painter(surface: String, p: Vector3) -> Color:
 	if surface == "verge":
-		return plan.terrain.lawn_colour(p.x, p.z, plan.terrain.wildness(p.x, p.z))
+		return plan.terrain.lawn_colour(p.x, p.z, plan.terrain.wildness(p.x, p.z)) * _floor_tint(p.x, p.z)
 	return Color.WHITE
 
 
@@ -224,7 +251,7 @@ func _far_painter(surface: String, p: Vector3) -> Color:
 			return _far_lin.asphalt
 		"verge":
 			var l: Color = _far_lin.lawn
-			var v := plan.terrain.lawn_colour(p.x, p.z, plan.terrain.wildness(p.x, p.z))
+			var v := plan.terrain.lawn_colour(p.x, p.z, plan.terrain.wildness(p.x, p.z)) * _floor_tint(p.x, p.z)
 			return Color(l.r * v.r, l.g * v.g, l.b * v.b)
 		"paving":
 			return _far_lin.paving
@@ -254,6 +281,91 @@ func _roads(_c: Vector2i, out: Dictionary, items: Dictionary, far: bool) -> void
 		faces.append_array(rb.walkable_faces())
 		_batch(out.ground, key).append_batch(rb)
 	out.ground_walk = faces
+
+
+# ---- water and bridges -----------------------------------------------------------------------------------------------------------------
+
+const WATER_FAR := Color(0.05, 0.11, 0.12)
+
+
+func _water(c: Vector2i, out: Dictionary, items: Dictionary, far: bool) -> void:
+	var batch: MeshBatch = out.far_ground if far else _batch(out.ground, "water")
+	var col := WATER_FAR if far else Color.WHITE
+	# the creek: a strip along each stretch of its centre line, wider than the channel (the banks hide the excess)
+	if not plan.creek.is_empty():
+		var cp: PackedVector2Array = plan.creek.pts
+		var level: PackedFloat32Array = plan.creek.level
+		var cum: PackedFloat32Array = plan.creek.cum
+		var hw := float(plan.creek.half) + 2.0
+		for k: int in items.water:
+			var a := cp[k]
+			var b := cp[k + 1]
+			var n := Geo.left_of((b - a).normalized()) * hw
+			var ya := level[k] - 0.01
+			var yb := level[k + 1] - 0.01
+			var p := [Vector3(a.x + n.x, ya, a.y + n.y), Vector3(a.x - n.x, ya, a.y - n.y), Vector3(b.x - n.x, yb, b.y - n.y), Vector3(b.x + n.x, yb, b.y + n.y)]
+			batch.add_quad(p, Vector3.UP, [Vector2(cum[k], -hw), Vector2(cum[k], hw), Vector2(cum[k + 1], hw), Vector2(cum[k + 1], -hw)], col)
+	# the lake: the part of the disc inside this chunk
+	if not plan.lake.is_empty():
+		var centre: Vector2 = plan.lake.c
+		var reach: float = float(plan.lake.r) * 0.82
+		var x0 := c.x * CS
+		var z0 := c.y * CS
+		var rect := PackedVector2Array([Vector2(x0, z0), Vector2(x0 + CS, z0), Vector2(x0 + CS, z0 + CS), Vector2(x0, z0 + CS)])
+		var nearest := Vector2(clampf(centre.x, x0, x0 + CS), clampf(centre.y, z0, z0 + CS))
+		if nearest.distance_to(centre) < reach:
+			var disc := PackedVector2Array()
+			for k in 40:
+				disc.append(centre + Vector2.from_angle(TAU * k / 40.0) * reach)
+			for poly: PackedVector2Array in Geometry2D.intersect_polygons(rect, disc):
+				var tris := Geometry2D.triangulate_polygon(poly)
+				var base := batch.vertex_count()
+				for q in poly:
+					batch.vertex(Vector3(q.x, plan.lake.level, q.y), Vector3.UP, q, col)
+				for t in range(0, tris.size(), 3):
+					batch.tri_facing(base + tris[t], base + tris[t + 1], base + tris[t + 2], Vector3.UP)
+
+
+# The deck of every bridge in this chunk: a thick slab under the road, and a solid parapet along each side.
+func _bridges(items: Dictionary, out: Dictionary, far: bool) -> void:
+	for bi: int in items.bridges:
+		var br: Dictionary = plan.bridges[bi]
+		var r: Dictionary = plan.net.roads[br.road]
+		var w := RoadProfiles.corridor_of(r.kind)
+		var batch: MeshBatch = out.far_ground if far else _batch(out.ground, "concrete")
+		var col: Color = _far_lin.footpath if far else Color(0.8, 0.8, 0.78)
+		var pos: PackedVector2Array = r.sec_pos
+		var hs: PackedFloat32Array = r.sec_h
+		var left: PackedVector2Array = r.sec_left
+		var thick := 0.8
+		var side_batch := _batch(out.arch, "tex:concrete_wall") if not far else batch
+		for k in range(br.k0, mini(br.k1, pos.size() - 1)):
+			var l0 := pos[k] + left[k] * w
+			var r0 := pos[k] - left[k] * w
+			var l1 := pos[k + 1] + left[k + 1] * w
+			var r1 := pos[k + 1] - left[k + 1] * w
+			var y0 := hs[k]
+			var y1 := hs[k + 1]
+			# underside, and the two outer faces
+			batch.add_quad([Vector3(l0.x, y0 - thick, l0.y), Vector3(r0.x, y0 - thick, r0.y), Vector3(r1.x, y1 - thick, r1.y), Vector3(l1.x, y1 - thick, l1.y)], Vector3.DOWN,
+				[Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)], col)
+			var nl := Vector3(left[k].x, 0, left[k].y)
+			batch.add_quad([Vector3(l0.x, y0, l0.y), Vector3(l1.x, y1, l1.y), Vector3(l1.x, y1 - thick, l1.y), Vector3(l0.x, y0 - thick, l0.y)], nl,
+				[Vector2(0, 0), Vector2(3, 0), Vector2(3, thick), Vector2(0, thick)], col)
+			batch.add_quad([Vector3(r1.x, y1, r1.y), Vector3(r0.x, y0, r0.y), Vector3(r0.x, y0 - thick, r0.y), Vector3(r1.x, y1 - thick, r1.y)], -nl,
+				[Vector2(0, 0), Vector2(3, 0), Vector2(3, thick), Vector2(0, thick)], col)
+			if far:
+				continue
+			# the parapet on each side
+			for sd in [1.0, -1.0]:
+				var a: Vector2 = pos[k] + left[k] * (w - 0.12) * sd
+				var b: Vector2 = pos[k + 1] + left[k + 1] * (w - 0.12) * sd
+				var mid := (a + b) * 0.5
+				var d := b - a
+				var yaw := atan2(-d.y, d.x)
+				var y_mid := (y0 + y1) * 0.5 + 0.12 + 0.55
+				side_batch.add_box(Vector3(mid.x, y_mid, mid.y), Vector3(d.length() + 0.05, 1.1, 0.25), yaw, Color.WHITE, 0)
+				out.solid.append({"shape": _box_shape(Vector3(d.length() + 0.05, 1.1, 0.25)), "xf": Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, y_mid, mid.y))})
 
 
 # Street trees in the verges, placed by walking along each road from its start, so every chunk (and both LODs of it) agree on what stands
@@ -391,6 +503,10 @@ func _building_far(lot: Dictionary, out: Dictionary) -> void:
 				tint = style.i_garage
 			"glass_lod":
 				tint = window
+			"awning", "sign":
+				tint = style.i_accent
+			"metal":
+				tint = concrete
 			"porch":
 				tint = concrete
 		batch.append_mesh(kit.lod[surface], xf, tint)
@@ -413,7 +529,7 @@ func _building(lot: Dictionary, out: Dictionary) -> void:
 				bkey = "tex:" + String(style.wall)
 				tint = style.i_wall
 			"roof":
-				bkey = "tex:" + String(kit.entry.get("roof", "shingles"))
+				bkey = "tex:" + String(style.roof_kind)
 				tint = style.i_roof
 			"trim":
 				tint = style.i_trim
@@ -423,6 +539,10 @@ func _building(lot: Dictionary, out: Dictionary) -> void:
 				tint = style.i_garage
 			"door":
 				tint = style.i_door
+			"awning", "sign":
+				tint = style.i_accent
+			"metal":
+				tint = TintPalette.index_of(Color(0.42, 0.44, 0.47))
 		_batch(arch, bkey).append_mesh(kit.ext[surface], xf, tint)
 	for surface: String in kit.glass:
 		_batch(arch, "glass").append_mesh(kit.glass[surface], xf, 0)
@@ -673,13 +793,124 @@ func _ivy(lot: Dictionary, out: Dictionary, entry: Dictionary, rng: RandomNumber
 			b.quad_facing(base, base + 3, base + 2, base + 1, -n)       # seen from behind too
 
 
+# ---- woodland and meadows ------------------------------------------------------------------------------------------------------------
+
+const WILD_CELL := 4.0
+# what grows in each kind of cover (see Districts.COVER_RECTS): [species, weight]
+const WILD_MIXES := {
+	1: [["oak_f", 4.5], ["birch_f", 3.0], ["shade_b", 1.0], ["shade_a", 0.6], ["street_b", 0.8], ["dead_a", 0.2]],
+	2: [["pine_a", 3.0], ["pine_b", 2.5], ["spruce_a", 3.5], ["birch_f", 0.6], ["oak_f", 0.3]],
+	3: [["oak_f", 2.5], ["birch_f", 2.0], ["pine_a", 1.5], ["pine_b", 1.0], ["spruce_a", 1.0], ["shade_b", 0.8], ["dead_a", 0.15]],
+	4: [["shade_a", 1.6], ["shade_b", 1.6], ["street_a", 1.2], ["oak_f", 1.8], ["birch_f", 1.0], ["dead_a", 0.3]],
+}
+
+
+# The wild plants whose 4 m cell lies in chunk `c`: trees, and with `under` the bushes and ferns between them. Cells are fixed to the
+# world and every random number comes from the cell's own hash, so the two parts of a chunk, and its neighbours, agree without asking.
+# [{kind, pos, yaw, scale, under}]
+func _wild_plants(c: Vector2i, under: bool) -> Array:
+	var found := []
+	var cells := int(CS / WILD_CELL)
+	var half := WorldPlan.HALF
+	var occ := plan.occ
+	var blockers := OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR
+	var lake_c: Vector2 = plan.lake.c if not plan.lake.is_empty() else Vector2(1e9, 1e9)
+	var lake_r: float = float(plan.lake.r) if not plan.lake.is_empty() else 0.0
+	var lake_level: float = float(plan.lake.level) if not plan.lake.is_empty() else -1e9
+	for jz in cells:
+		for jx in cells:
+			var cx := c.x * cells + jx
+			var cz := c.y * cells + jz
+			var x0 := cx * WILD_CELL
+			var z0 := cz * WILD_CELL
+			var mx := x0 + WILD_CELL * 0.5
+			var mz := z0 + WILD_CELL * 0.5
+			if absf(mx) > half - 4.0 or absf(mz) > half - 4.0:
+				continue
+			var density := plan.tree_density_at(mx, mz)
+			if density < 0.004:
+				continue
+			var clump := clampf(1.0 + 1.1 * _wild_noise.get_noise_2d(mx, mz), 0.0, 1.9)
+			var is_tree := Geo.hash01(cx, cz, 101) < density * 0.64 * clump
+			var is_under := under and not is_tree and Geo.hash01(cx, cz, 103) < minf(density * 0.55 * clump, 0.7)
+			if not is_tree and not is_under:
+				continue
+			var x := x0 + WILD_CELL * (0.1 + 0.8 * Geo.hash01(cx, cz, 105))
+			var z := z0 + WILD_CELL * (0.1 + 0.8 * Geo.hash01(cx, cz, 107))
+			# keep off the roads, houses, yards and water, with a little room round the trunk
+			if occ.has(x, z, blockers) or occ.has(x + 2.2, z, blockers) or occ.has(x - 2.2, z, blockers) or occ.has(x, z + 2.2, blockers) or occ.has(x, z - 2.2, blockers):
+				continue
+			var y := plan.terrain.height(x, z)
+			if y < lake_level + 0.35 and Vector2(x, z).distance_to(lake_c) < lake_r:
+				continue
+			var mix := plan.tree_mix_at(x, z)
+			var yaw := Geo.hash01(cx, cz, 109) * TAU
+			if is_tree:
+				if plan.terrain.slope(x, z, 3.0) > 0.85:
+					continue
+				var kind := _pick_species(WILD_MIXES[mix], x, z, Geo.hash01(cx, cz, 111))
+				found.append({"kind": kind, "pos": Vector3(x, y, z), "yaw": yaw, "scale": 0.8 + 0.5 * Geo.hash01(cx, cz, 113), "under": false})
+			else:
+				var r := Geo.hash01(cx, cz, 115)
+				var kind2 := "fern_a" if r < (0.75 if mix == 2 else 0.5) else ("shrub_c" if r < 0.85 else "bush_b")
+				found.append({"kind": kind2, "pos": Vector3(x, y, z), "yaw": yaw, "scale": 0.75 + 0.6 * Geo.hash01(cx, cz, 117), "under": true})
+	return found
+
+
+# A species from a weighted list, with each species' weight swelled and shrunk by its own slow noise so that they grow in stands.
+func _pick_species(weighted: Array, x: float, z: float, roll: float) -> String:
+	var total := 0.0
+	var w := []
+	for i in weighted.size():
+		var stand := 0.25 + 1.5 * (0.5 + 0.5 * _stand_noise.get_noise_3d(x, z, 41.0 * (i + 1)))
+		var wi: float = float((weighted[i] as Array)[1]) * stand
+		w.append(wi)
+		total += wi
+	var r := roll * total
+	for i in weighted.size():
+		r -= float(w[i])
+		if r <= 0.0:
+			return (weighted[i] as Array)[0]
+	return (weighted[weighted.size() - 1] as Array)[0]
+
+
+# The near part: every wild plant built into the chunk's one foliage mesh (a whole wood is a single draw call), trunks you can bump into,
+# and some tufts of long grass, thicker in the meadows.
+func _wild(c: Vector2i, out: Dictionary, mm: Dictionary) -> void:
+	var batch := _batch(out.arch, "foliage_tree")
+	for p: Dictionary in _wild_plants(c, true):
+		var xf := Transform3D(Basis(Vector3.UP, p.yaw).scaled(Vector3.ONE * float(p.scale)), p.pos)
+		batch.append_mesh(TreeKit.packed[p.kind], xf, 0)
+		if not p.under:
+			var radius: float = float(TreeKit.info[p.kind].trunk_radius) * float(p.scale)
+			if radius > 0.0:
+				out.solid.append({"shape": _cylinder_shape(radius), "xf": Transform3D(Basis(), (p.pos as Vector3) + Vector3(0, 1.5, 0))})
+	var cells := int(CS / WILD_CELL)
+	var occ := plan.occ
+	for jz in cells:
+		for jx in cells:
+			var cx := c.x * cells + jx
+			var cz := c.y * cells + jz
+			var mx := (cx + 0.5) * WILD_CELL
+			var mz := (cz + 0.5) * WILD_CELL
+			var g := plan.grass_density_at(mx, mz)
+			if g < 0.05 or occ.has(mx, mz, OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR):
+				continue
+			var count := int(g * 0.7 + Geo.hash01(cx, cz, 121))
+			for k in count:
+				var gx := (cx + Geo.hash01(cx, cz, 123 + k * 2)) * WILD_CELL
+				var gz := (cz + Geo.hash01(cx, cz, 124 + k * 2)) * WILD_CELL
+				_add_grass(mm, Vector3(gx, plan.terrain.height(gx, gz), gz), 0.8 + 0.7 * Geo.hash01(cx, cz, 131 + k), Geo.hash01(cx, cz, 137 + k) * TAU)
+
+
 # One tree. Far: a stand-in scaled to the tree's size. Near: an instance of its model, plus a trunk to bump into.
 func _add_tree(out: Dictionary, mm: Dictionary, kind: String, pos: Vector3, yaw: float, scale: float, far: bool) -> void:
 	var info: Dictionary = TreeKit.info.get(kind, {})
 	if far:
 		var crown: float = float(info.get("crown_radius", 3.0)) * scale
 		var height: float = float(info.get("height", 6.0)) * scale
-		(mm["__far__"] as Array).append(Transform3D(Basis.from_scale(Vector3(crown, height, crown)), pos))
+		var list_key := "__far_cone__" if info.get("kind", "") == "conifer" else "__far__"
+		(mm[list_key] as Array).append(Transform3D(Basis.from_scale(Vector3(crown, height, crown)), pos))
 		return
 	if not mm.has(kind):
 		mm[kind] = []

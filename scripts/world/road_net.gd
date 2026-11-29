@@ -125,7 +125,7 @@ func nearest_road_point(p: Vector2, max_dist: float) -> Dictionary:
 # ---- heights -------------------------------------------------------------------------------------------------------------------------
 
 # Surface heights: follow the natural ground smoothly (a road does not ride every bump), and meet its node heights exactly at both ends.
-func compute_heights(base_height: Callable) -> void:
+func compute_heights(base_height: Callable, floor_fn: Callable = Callable()) -> void:
 	for n: Dictionary in nodes:
 		var p: Vector2 = n.pos
 		var sum: float = base_height.call(p)
@@ -140,6 +140,19 @@ func compute_heights(base_height: Callable) -> void:
 			h[i] = base_height.call(r.pts[i])
 		for pass_i in 3:
 			h = _smooth(h, 4)
+		if floor_fn.is_valid():
+			# where the road crosses water it must stay clear of it: lift it, then smooth so the ramps up are gentle
+			var lifted := false
+			for i in count:
+				var f: float = floor_fn.call(r.pts[i])
+				if f > h[i]:
+					h[i] = f
+					lifted = true
+			if lifted:
+				for pass_i in 2:
+					h = _smooth(h, 3)
+				for i in count:
+					h[i] = maxf(h[i], float(floor_fn.call(r.pts[i])))
 		var da: float = float(nodes[r.a].h) - h[0]
 		var db: float = float(nodes[r.b].h) - h[count - 1]
 		for i in count:
@@ -177,8 +190,8 @@ func height_at(rid: int, s: float) -> float:
 # ---- junction geometry -------------------------------------------------------------------------------------------------------------
 
 # Build everything geometric: junction outlines, road mouths, the cross-sections of every road. Call once the graph is complete.
-func finish(base_height: Callable) -> void:
-	compute_heights(base_height)
+func finish(base_height: Callable, floor_fn: Callable = Callable()) -> void:
+	compute_heights(base_height, floor_fn)
 	for n: Dictionary in nodes:
 		_build_node(n)
 	for r: Dictionary in roads:

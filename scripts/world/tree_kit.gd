@@ -10,6 +10,7 @@ static var meshes: Dictionary = {}          # variant name -> ArrayMesh
 static var info: Dictionary = {}            # variant name -> {kind, height, crown_radius, trunk_radius, triangles}
 static var packed: Dictionary = {}          # variant name -> plain arrays (v, n, uv, c, i, uv2), for merging small ones into a chunk's mesh
 static var far_mesh: ArrayMesh                 # a 30-triangle stand-in for any tree, drawn when it is far away
+static var far_cone: ArrayMesh                 # the same for conifers
 static var _loaded := false
 
 
@@ -56,45 +57,83 @@ static func load_all() -> void:
 		packed[name] = {"v": batch.verts, "n": batch.normals, "uv": batch.uvs, "c": batch.colors, "i": batch.indices, "uv2": batch.uv2s}
 	root.free()
 	far_mesh = _make_far_mesh()
+	far_cone = _make_far_cone()
 
 
-# A unit tree: a trunk and a squashed ball of leaves, total height 1 and crown radius 1 (scale it to the tree's real size). Plain
-# vertex colours, no textures and no transparency, so a whole chunk's worth is one cheap draw call.
+# The stand-in trees seen from afar: plain vertex colours, smooth crown-shaped normals (so they light like the real trees' crowns do), no
+# textures and no transparency, so a whole chunk's worth is one cheap draw call.
+const FAR_BARK := Color(0.12, 0.08, 0.05)
+
+
+# A unit broadleaf tree: a short trunk and a lumpy, slightly flattened ball of leaves; total height 1 and crown radius 1 (scale it to the
+# tree's real size).
 static func _make_far_mesh() -> ArrayMesh:
 	var b := MeshBatch.new()
-	b.add_box(Vector3(0, 0.15, 0), Vector3(0.06, 0.3, 0.06), 0.0, Color(0.20, 0.13, 0.08))
-	# the crown: an icosphere-ish ball (two rings of five, a cap and a base), centred at 0.62, height 0.7, radius 1
-	var centre := Vector3(0.0, 0.62, 0.0)
-	var squash := Vector3(1.0, 0.36, 1.0)
-	var ring := []
+	_far_trunk(b, 0.34, 0.07)
+	var centre := Vector3(0.0, 0.64, 0.0)
+	var squash := Vector3(1.0, 0.44, 1.0)
+	var rings := [[-0.72, 0.0], [0.0, 0.5], [0.72, 0.0]]
+	var first := b.vertex_count()
+	var count := 7
+	var ring_start := []
 	for r in 3:
-		var y: float = [-0.75, 0.0, 0.75][r]
+		var y: float = rings[r][0]
 		var radius := sqrt(1.0 - y * y)
-		var pts := []
-		for k in 6:
-			var a := TAU * (k + 0.5 * r) / 6.0
-			pts.append(centre + Vector3(cos(a) * radius, y, sin(a) * radius) * squash)
-		ring.append(pts)
-	var top := centre + Vector3(0, 1, 0) * squash
-	var bottom := centre + Vector3(0, -1, 0) * squash
-	var shade := func(p: Vector3) -> Color:
-		var t := clampf((p.y - 0.3) / 0.7, 0.0, 1.0)
-		return Color(0.13, 0.21, 0.06).lerp(Color(0.30, 0.38, 0.12), t)
-	var add_tri := func(a: Vector3, bb: Vector3, c: Vector3) -> void:
-		var n := (c - a).cross(bb - a).normalized()
-		var base := b.vertex_count()
-		b.vertex(a, n, Vector2.ZERO, shade.call(a))
-		b.vertex(bb, n, Vector2.ZERO, shade.call(bb))
-		b.vertex(c, n, Vector2.ZERO, shade.call(c))
-		b.tri_facing(base, base + 1, base + 2, (a + bb + c) / 3.0 - centre)
-	for k in 6:
-		var k2 := (k + 1) % 6
-		add_tri.call(top, ring[2][k], ring[2][k2])
-		add_tri.call(ring[2][k], ring[1][k], ring[2][k2])
-		add_tri.call(ring[2][k2], ring[1][k], ring[1][k2])
-		add_tri.call(ring[1][k], ring[0][k], ring[1][k2])
-		add_tri.call(ring[1][k2], ring[0][k], ring[0][k2])
-		add_tri.call(ring[0][k], bottom, ring[0][k2])
+		ring_start.append(b.vertex_count())
+		for k in count:
+			var a := TAU * (k + float(rings[r][1])) / count
+			var jitter := 0.86 + 0.28 * Geo.hash01(r, k, 11)
+			var p := centre + Vector3(cos(a) * radius * jitter, y * (0.9 + 0.2 * Geo.hash01(r, k, 13)), sin(a) * radius * jitter) * squash
+			var n := Vector3(cos(a) * radius, y * 1.1, sin(a) * radius).normalized()
+			b.vertex(p, n, Vector2.ZERO, _far_leaf(clampf((p.y - 0.28) / 0.72, 0.0, 1.0)))
+	var top := b.vertex(centre + Vector3(0, 1.0, 0) * squash, Vector3.UP, Vector2.ZERO, _far_leaf(1.0))
+	var bottom := b.vertex(centre + Vector3(0, -1.0, 0) * squash, Vector3.DOWN, Vector2.ZERO, _far_leaf(0.0))
+	for k in count:
+		var k2 := (k + 1) % count
+		b.tri_facing(top, ring_start[2] + k, ring_start[2] + k2, Vector3.UP)
+		b.quad_facing(ring_start[2] + k, ring_start[1] + k, ring_start[1] + k2, ring_start[2] + k2, Vector3(0, 0.5, 0) + b.verts[ring_start[1] + k] - centre)
+		b.quad_facing(ring_start[1] + k, ring_start[0] + k, ring_start[0] + k2, ring_start[1] + k2, b.verts[ring_start[0] + k] - centre)
+		b.tri_facing(bottom, ring_start[0] + k, ring_start[0] + k2, Vector3.DOWN)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.to_arrays())
+	return mesh
+
+
+static func _far_leaf(t: float) -> Color:
+	return Color(0.028, 0.05, 0.018).lerp(Color(0.082, 0.125, 0.038), t)
+
+
+# A tapered four-sided trunk without caps, `height` tall.
+static func _far_trunk(b: MeshBatch, height: float, radius: float) -> void:
+	var base := b.vertex_count()
+	for k in 4:
+		var a := TAU * (k + 0.5) / 4.0
+		var n := Vector3(cos(a), 0.0, sin(a))
+		b.vertex(n * radius, n, Vector2.ZERO, FAR_BARK)
+		b.vertex(n * radius * 0.6 + Vector3(0, height, 0), n, Vector2.ZERO, FAR_BARK)
+	for k in 4:
+		var k2 := (k + 1) % 4
+		b.quad_facing(base + k * 2, base + k * 2 + 1, base + k2 * 2 + 1, base + k2 * 2, Vector3(cos(TAU * (k + 1.0) / 4.0), 0.0, sin(TAU * (k + 1.0) / 4.0)))
+
+
+# A conifer stand-in: a trunk and a seven-sided cone, total height 1 and base radius 1.
+static func _make_far_cone() -> ArrayMesh:
+	var b := MeshBatch.new()
+	_far_trunk(b, 0.2, 0.05)
+	var base_y := 0.1
+	var count := 7
+	var apex := b.vertex(Vector3(0, 1.0, 0), Vector3.UP, Vector2.ZERO, Color(0.045, 0.085, 0.035))
+	var ring_start := b.vertex_count()
+	for k in count:
+		var a := TAU * k / count
+		var rad := 0.9 + 0.2 * Geo.hash01(k, 3, 17)
+		var n := Vector3(cos(a), 0.55, sin(a)).normalized()
+		b.vertex(Vector3(cos(a) * rad, base_y + 0.04 * Geo.hash01(k, 5, 19), sin(a) * rad), n, Vector2.ZERO, Color(0.02, 0.045, 0.02))
+	var bottom := b.vertex(Vector3(0, base_y, 0), Vector3.DOWN, Vector2.ZERO, Color(0.02, 0.04, 0.02))
+	for k in count:
+		var k2 := (k + 1) % count
+		b.tri_facing(apex, ring_start + k, ring_start + k2, Vector3(cos(TAU * (k + 0.5) / count), 0.5, sin(TAU * (k + 0.5) / count)))
+		b.tri_facing(bottom, ring_start + k, ring_start + k2, Vector3.DOWN)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.to_arrays())
 	return mesh

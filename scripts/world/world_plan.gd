@@ -19,7 +19,15 @@ var occ: OccGrid
 var lots: Array = []                # buildings and empty plots, see LotPlacer
 var sites: Array = []               # special places with their own props (parks, parking lots, plazas...)
 var districts: Array = []           # {id, kind, poly, wild, trees, ...}
-var chunk_items: Dictionary = {}    # Vector2i -> {road_ranges, nodes, lots, sites}
+var chunk_items: Dictionary = {}    # Vector2i -> {road_ranges, nodes, lots, sites, water, bridges}
+var creek: Dictionary = {}          # {pts, cum, level, half}: Mill Creek's centre line, the water level at each point, half the water's width
+var lake: Dictionary = {}           # {c, r, level}
+var bridges: Array = []             # {road, k0, k1}: runs of road cross-sections that span the creek
+# what grows where, one value per 32 m cell: how likely a tree is per 5 m cell (0..1), which species mix, how much long grass
+var tree_grid := PackedFloat32Array()
+var mix_grid := PackedByteArray()
+var grass_grid := PackedFloat32Array()
+var cover_n := 0
 var stats := {}
 var debug_counts := {}
 
@@ -37,6 +45,68 @@ func generate(world_seed: int = 1) -> WorldPlan:
 	stats = {"ms": Time.get_ticks_msec() - t0, "roads": net.roads.size(), "nodes": net.nodes.size(), "lots": lots.size(),
 		"buildings": lots.filter(func(l): return l.building != "").size(), "rejects": debug_counts}
 	return self
+
+
+# Distance from p to the creek's centre line (INF if there is no creek), and the water level beside it.
+func creek_distance(p: Vector2) -> float:
+	if creek.is_empty():
+		return INF
+	return Geo.closest_on_polyline(creek.pts, creek.cum, p).dist
+
+
+# The lowest a road may run at p: clear of the water where it crosses the creek (-INF elsewhere).
+func road_floor(p: Vector2) -> float:
+	if creek.is_empty():
+		return -INF
+	var hit := Geo.closest_on_polyline(creek.pts, creek.cum, p)
+	if hit.dist > float(creek.half) + 14.0:
+		return -INF
+	var level: float = _creek_level_at(hit.s)
+	return level + 1.05 * (1.0 - Geo.smoothstep01((hit.dist - float(creek.half) - 3.0) / 11.0))
+
+
+func _creek_level_at(s: float) -> float:
+	var i := Geo.segment_index(creek.cum, s)
+	var cum: PackedFloat32Array = creek.cum
+	var seg := cum[i + 1] - cum[i]
+	return lerpf(creek.level[i], creek.level[i + 1], (s - cum[i]) / seg if seg > 1e-6 else 0.0)
+
+
+func _cover_cell(x: float, z: float) -> int:
+	var cell := WorldTerrain.GRID_CELL
+	return clampi(int(floor((z + HALF) / cell)), 0, cover_n - 1) * cover_n + clampi(int(floor((x + HALF) / cell)), 0, cover_n - 1)
+
+
+func _cover_bilinear(grid: PackedFloat32Array, x: float, z: float) -> float:
+	var cell := WorldTerrain.GRID_CELL
+	var gx := (x + HALF) / cell - 0.5
+	var gz := (z + HALF) / cell - 0.5
+	var ix := clampi(int(floor(gx)), 0, cover_n - 2)
+	var iz := clampi(int(floor(gz)), 0, cover_n - 2)
+	var fx := clampf(gx - ix, 0.0, 1.0)
+	var fz := clampf(gz - iz, 0.0, 1.0)
+	var a := grid[iz * cover_n + ix]
+	var b := grid[iz * cover_n + ix + 1]
+	var c := grid[(iz + 1) * cover_n + ix]
+	var d := grid[(iz + 1) * cover_n + ix + 1]
+	return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fz)
+
+
+func tree_density_at(x: float, z: float) -> float:
+	return _cover_bilinear(tree_grid, x, z)
+
+
+func grass_density_at(x: float, z: float) -> float:
+	return _cover_bilinear(grass_grid, x, z)
+
+
+# 0 in the open .. 1 deep in the woods: the ground there is darker and greener (shade, leaf litter).
+func forest_at(x: float, z: float) -> float:
+	return clampf(_cover_bilinear(tree_grid, x, z) * 2.2, 0.0, 1.0)
+
+
+func tree_mix_at(x: float, z: float) -> int:
+	return mix_grid[_cover_cell(x, z)]
 
 
 func count(what: String) -> void:
@@ -58,13 +128,25 @@ func add_site(site: Dictionary) -> int:
 # Roads and junctions have to be finished (net.finish) before this: it stamps their corridors into the occupancy grid and their level
 # beds into the terrain.
 func stamp_roads() -> void:
+	bridges.clear()
 	for r: Dictionary in net.roads:
 		var corridor: float = RoadProfiles.corridor_of(r.kind)
 		var pos: PackedVector2Array = r.sec_pos
 		var hs: PackedFloat32Array = r.sec_h
+		var run_start := -1
 		for k in pos.size() - 1:
 			occ.stamp_capsule(pos[k], pos[k + 1], corridor + 0.4, OccGrid.ROAD)
+			var over_water: bool = not creek.is_empty() and creek_distance((pos[k] + pos[k + 1]) * 0.5) < float(creek.half) + 3.5 and r.kind != "path"
+			if over_water:
+				if run_start < 0:
+					run_start = k
+				continue                                   # a bridge: the ground beneath keeps its creek bed
+			if run_start >= 0:
+				bridges.append({"road": r.id, "k0": run_start, "k1": k})
+				run_start = -1
 			terrain.add_segment(pos[k], pos[k + 1], hs[k] - BED, hs[k + 1] - BED, corridor + 0.15, 1.4, WorldTerrain.K_ROAD)
+		if run_start >= 0:
+			bridges.append({"road": r.id, "k0": run_start, "k1": pos.size() - 1})
 	for n: Dictionary in net.nodes:
 		var poly: PackedVector2Array = n.poly
 		if poly.size() < 3:
@@ -79,13 +161,24 @@ func stamp_roads() -> void:
 		terrain.add_segment(n.pos, n.pos, low - BED, low - BED, reach + 0.2, 1.4, WorldTerrain.K_ROAD)
 
 
+# Water: the creek's channel is cut into the terrain and its surface recorded; the lake is a basin with a water level.
+func stamp_water() -> void:
+	if not creek.is_empty():
+		var pts: PackedVector2Array = creek.pts
+		for k in pts.size() - 1:
+			terrain.add_segment(pts[k], pts[k + 1], creek.level[k] - 0.9, creek.level[k + 1] - 0.9, 1.5, 5.0, WorldTerrain.K_CHANNEL)
+			occ.stamp_capsule(pts[k], pts[k + 1], float(creek.half) + 3.0, OccGrid.WATER)
+	if not lake.is_empty():
+		occ.stamp_disc(lake.c, float(lake.r) * 0.62, OccGrid.WATER)
+
+
 static func chunk_of(p: Vector2) -> Vector2i:
 	return Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))
 
 
 func _slot(c: Vector2i) -> Dictionary:
 	if not chunk_items.has(c):
-		chunk_items[c] = {"road_ranges": [], "nodes": [], "lots": [], "sites": []}
+		chunk_items[c] = {"road_ranges": [], "nodes": [], "lots": [], "sites": [], "water": [], "bridges": []}
 	return chunk_items[c]
 
 
@@ -111,3 +204,12 @@ func _index_chunks() -> void:
 		_slot(chunk_of(l.origin if l.building != "" else l.centre)).lots.append(l.id)
 	for s: Dictionary in sites:
 		_slot(chunk_of(s.pos)).sites.append(s.id)
+	# the creek's strips, by the chunk each starts in; bridges by the chunk of their middle
+	if not creek.is_empty():
+		var cp: PackedVector2Array = creek.pts
+		for k in cp.size() - 1:
+			_slot(chunk_of((cp[k] + cp[k + 1]) * 0.5)).water.append(k)
+	for i in bridges.size():
+		var br: Dictionary = bridges[i]
+		var r: Dictionary = net.roads[br.road]
+		_slot(chunk_of((r.sec_pos[br.k0] + r.sec_pos[br.k1]) * 0.5)).bridges.append(i)

@@ -3,3 +3,4 @@ android/
 build/
 addons/
 shots/
+__pycache__/

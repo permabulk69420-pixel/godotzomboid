@@ -53,7 +53,7 @@ func _process(_delta: float) -> bool:
 		wait = 0
 		return false
 	var shot: Dictionary = shots[shot_index]
-	if wait < SETTLE_FRAMES or not world.is_area_loaded(Vector2(shot.from.x, shot.from.z), 150.0):
+	if wait < SETTLE_FRAMES or not world.is_area_loaded(Vector2(shot.rig.x, shot.rig.z), 150.0):
 		return false
 	var image := root.get_texture().get_image()
 	var path := "res://shots/%02d_%s.png" % [shot_index, shot.name]
@@ -69,7 +69,8 @@ func _process(_delta: float) -> bool:
 
 func _place(shot: Dictionary) -> void:
 	# the player stands where the camera is too, so the world streams around it and knows when you are indoors (the fog fades there)
-	main.rig.global_position = Vector3(shot.from.x, shot.from.y - 1.65, shot.from.z)
+	var rig_at: Vector3 = shot.rig
+	main.rig.global_position = Vector3(rig_at.x, rig_at.y - 1.65, rig_at.z)
 	camera.global_position = shot.from
 	camera.look_at(shot.to, Vector3.UP)
 
@@ -82,9 +83,10 @@ func _eye(x: float, z: float, lift: float = 1.65) -> Vector3:
 	return Vector3(x, _ground(x, z) + lift, z)
 
 
-func _add(name: String, from: Vector3, to: Vector3) -> void:
+# `rig` (optional) is where the player stands if not at the camera: look at far-away parts of the world as they are drawn from a distance.
+func _add(name: String, from: Vector3, to: Vector3, rig: Variant = null) -> void:
 	if only.is_empty() or name in only:
-		shots.append({"name": name, "from": from, "to": to})
+		shots.append({"name": name, "from": from, "to": to, "rig": rig if rig != null else from})
 
 
 func _plan_shots() -> void:
@@ -119,3 +121,24 @@ func _plan_shots() -> void:
 			_add("ts_stairs", t2 * Vector3(6.0, 1.8, -9.0), t2 * Vector3(6.0, 3.6, -3.0))
 			_add("ts_upstairs", t2 * Vector3(5.0, 4.6, -3.0), t2 * Vector3(4.6, 4.2, -9.0))
 			break
+	# the wider world
+	_add("bridge_main", _eye(205, -14), _eye(262, -14, 1.0))
+	_add("creek", _eye(215, 30, 1.7), _eye(240, 8, 0.2))
+	_add("lake", _eye(330, -300, 2.5), _eye(400, -400, 0.0))
+	_add("hill_view", _eye(-70, -150), _eye(-78, -330, 8.0))
+	_add("church_hill", _eye(-70, -300), _eye(-84, -400, 4.0))
+	_add("estates", _eye(-400, -430, 3.0), _eye(-470, -490, 3.0))
+	_add("far_vista_east", _eye(100, 0, 8.0), _eye(400, -20, 6.0))
+	_add("far_vista_south", _eye(-60, 160, 8.0), _eye(-60, 400, 4.0))
+	_add("industrial", _eye(340, 280), _eye(340, 420, 1.5))
+	_add("aerial_world", Vector3(40, 380, 320), Vector3(40, 0, -60))
+	# woodland and meadows
+	_add("woods_conifer", _eye(-150, -560), _eye(-215, -520, 5.0))
+	_add("woods_mixed", _eye(-500, 100), _eye(-430, 130, 4.0))
+	_add("woods_lake", _eye(330, -230), _eye(380, -300, 3.0))
+	_add("meadow", _eye(-300, 380), _eye(-240, 330, 3.0))
+	_add("park_meadow", _eye(190, 0), _eye(200, 60, 3.0))
+	_add("woods_far", _eye(-380, 40, 20.0), _eye(-560, 140, 6.0))
+	# the same woods seen only as far-away stand-ins (the player is 200 m behind the camera), and the same from close by
+	_add("dbg_far_woods", _eye(-280, 120, 22.0), _eye(-520, 90, 2.0), _eye(-60, 120))
+	_add("dbg_near_woods", _eye(-280, 120, 22.0), _eye(-520, 90, 2.0))

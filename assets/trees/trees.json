@@ -55,6 +55,62 @@
    "crown_radius": 1.05,
    "trunk_radius": 0.0,
    "triangles": 156
+  },
+  {
+   "name": "oak_f",
+   "kind": "forest",
+   "height": 8.25,
+   "crown_radius": 5.09,
+   "trunk_radius": 0.286,
+   "triangles": 1134
+  },
+  {
+   "name": "birch_f",
+   "kind": "forest",
+   "height": 7.53,
+   "crown_radius": 3.26,
+   "trunk_radius": 0.143,
+   "triangles": 372
+  },
+  {
+   "name": "pine_a",
+   "kind": "conifer",
+   "height": 13.0,
+   "crown_radius": 2.7,
+   "trunk_radius": 0.3,
+   "triangles": 242
+  },
+  {
+   "name": "pine_b",
+   "kind": "conifer",
+   "height": 9.5,
+   "crown_radius": 2.3,
+   "trunk_radius": 0.3,
+   "triangles": 202
+  },
+  {
+   "name": "spruce_a",
+   "kind": "conifer",
+   "height": 17.0,
+   "crown_radius": 2.5,
+   "trunk_radius": 0.3,
+   "triangles": 302
+  },
+  {
+   "name": "shrub_c",
+   "kind": "bush",
+   "height": 2.15,
+   "crown_radius": 1.35,
+   "trunk_radius": 0.0,
+   "triangles": 120
+  },
+  {
+   "name": "fern_a",
+   "kind": "bush",
+   "height": 0.82,
+   "crown_radius": 0.6,
+   "trunk_radius": 0.0,
+   "triangles": 98
   }
  ]
 }

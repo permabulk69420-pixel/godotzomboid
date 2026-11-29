@@ -125,6 +125,21 @@ static func painted(roughness: float = 0.7, double_sided: bool = false) -> Shade
 	return m
 
 
+# The far-away stand-in trees: plain colour, no specular glint (a low sun made them glare like snow).
+static func far_tree() -> ShaderMaterial:
+	if _cache.has("far_tree"):
+		return _cache["far_tree"]
+	var m := ShaderMaterial.new()
+	m.resource_name = "far_tree"
+	m.shader = _tint_shader(false)
+	m.set_shader_parameter("palette", TintPalette.texture())
+	m.set_shader_parameter("textured", false)
+	m.set_shader_parameter("plain_roughness", 1.0)
+	m.set_shader_parameter("specular_amount", 0.0)
+	_cache["far_tree"] = m
+	return m
+
+
 # The material for a ground / architecture batch key (see RoadNet.BATCH and the chunk builder).
 static func for_batch(key: String) -> Material:
 	match key:
@@ -138,8 +153,12 @@ static func for_batch(key: String) -> Material:
 			return painted(0.6)
 		"painted_rough", "far_ground", "far_arch":
 			return painted(0.9)
+		"far_tree":
+			return far_tree()
 		"glass":
 			return glass()
+		"water":
+			return water()
 		"ivy":
 			return foliage_shaded("ivy", false)
 		"foliage_tree":
@@ -202,6 +221,25 @@ static func foliage_shaded(texture: String = "leaf_cluster", with_bark: bool = t
 	return m
 
 
+# Calm water (see shaders/water.gdshader). The ripple texture is made once, from noise.
+static func water() -> ShaderMaterial:
+	if _cache.has("water"):
+		return _cache["water"]
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.045
+	noise.fractal_octaves = 3
+	noise.seed = 5
+	var height := noise.get_seamless_image(128, 128)
+	height.bump_map_to_normal_map(4.0)
+	var m := ShaderMaterial.new()
+	m.resource_name = "water"
+	m.shader = load("res://shaders/water.gdshader")
+	m.set_shader_parameter("ripple", ImageTexture.create_from_image(height))
+	_cache["water"] = m
+	return m
+
+
 static func glass() -> StandardMaterial3D:
 	if _cache.has("glass"):
 		return _cache["glass"]
@@ -227,11 +265,12 @@ static func preload_steps() -> Array:
 	steps.append(func(): painted(0.9))
 	steps.append(func(): painted(0.6))
 	steps.append(func(): glass())
+	steps.append(func(): water())
 	steps.append(func(): foliage_shaded("leaf_cluster", true))
 	steps.append(func(): foliage_shaded("grass", false))
 	steps.append(func(): foliage_shaded("ivy", false))
 	# the interior surfaces of houses, in every colour a house can be given
-	for surface in ["ceiling", "floor_wood", "floor_tiles", "porch", "furn_wood", "appliance", "counter"]:
+	for surface in ["ceiling", "floor_wood", "floor_tiles", "floor_concrete", "floor_checker", "metal", "porch", "furn_wood", "appliance", "counter"]:
 		steps.append(func(): for_house_surface(surface, {}))
 	for c in Styles.INSIDE:
 		steps.append(func(): for_house_surface("int_wall", {"inside": c}))
@@ -267,6 +306,14 @@ static func for_house_surface(surface: String, style: Dictionary) -> Material:
 			return textured("wood_floor")
 		"floor_tiles":
 			return textured("tiles")
+		"floor_concrete":
+			return textured("concrete_floor")
+		"floor_checker":
+			return textured("checker_tiles")
+		"metal":
+			return plain(Color(0.42, 0.44, 0.47), 0.5)
+		"stair", "sign", "awning", "wall_base":
+			return plain(Color(0.55, 0.5, 0.45), 0.8)
 		"porch":
 			return textured("footpath")
 		"garage_door":

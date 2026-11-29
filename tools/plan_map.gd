@@ -30,6 +30,7 @@ func _initialize() -> void:
 	var h := int(size.y * scale_px)
 	image = Image.create(w, h, false, Image.FORMAT_RGB8)
 	_terrain(w, h)
+	_water()
 	_occupancy()
 	_roads()
 	_lots()
@@ -56,8 +57,6 @@ func _terrain(w: int, h: int) -> void:
 			var shade := clampf(0.55 + 0.9 * (n.dot(light) - 0.85), 0.25, 1.0)
 			var tone := clampf(0.35 + ht * 0.012, 0.2, 0.85)
 			var c := Color(0.30 + tone * 0.2, 0.42 + tone * 0.3, 0.26 + tone * 0.15) * shade
-			if ht < -2.0:
-				c = Color(0.2, 0.35, 0.6)
 			for dy in step:
 				for dx in step:
 					if x + dx < w and y + dy < h:
@@ -89,6 +88,22 @@ func _line(a: Vector2, b: Vector2, c: Color) -> void:
 			image.set_pixelv(Vector2i(p), c)
 
 
+func _water() -> void:
+	if not plan.lake.is_empty():
+		var c: Vector2 = plan.lake.c
+		var r: float = float(plan.lake.r) * 0.82
+		for y in image.get_height():
+			for x in image.get_width():
+				var p := origin + Vector2(x, y) / scale_px
+				if p.distance_to(c) < r and plan.terrain.height(p.x, p.y) < float(plan.lake.level):
+					image.set_pixel(x, y, Color(0.2, 0.4, 0.65))
+	if not plan.creek.is_empty():
+		var cp: PackedVector2Array = plan.creek.pts
+		for i in cp.size() - 1:
+			_line(cp[i], cp[i + 1], Color(0.3, 0.55, 0.9))
+			_line(cp[i] + Vector2(1, 0), cp[i + 1] + Vector2(1, 0), Color(0.3, 0.55, 0.9))
+
+
 func _roads() -> void:
 	for r: Dictionary in plan.net.roads:
 		var pts: PackedVector2Array = r.pts
@@ -96,6 +111,10 @@ func _roads() -> void:
 			"service": Color(0.7, 0.55, 0.4), "lane": Color(0.6, 0.5, 0.3), "path": Color(0.4, 0.8, 0.4), "track": Color(0.5, 0.4, 0.3)}.get(r.kind, Color.MAGENTA)
 		for i in pts.size() - 1:
 			_line(pts[i], pts[i + 1], col)
+	for br: Dictionary in plan.bridges:
+		var rr: Dictionary = plan.net.roads[br.road]
+		for k in range(br.k0, br.k1):
+			_line(rr.sec_pos[k], rr.sec_pos[k + 1], Color(1.0, 0.1, 0.9))
 	for n: Dictionary in plan.net.nodes:
 		var c := _px(n.pos)
 		for dy in range(-1, 2):

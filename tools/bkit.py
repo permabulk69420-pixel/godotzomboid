@@ -87,12 +87,12 @@ class Building:
                 return r
         raise KeyError(name)
 
-    def connect(self, level, a, b, at, width=0.95):
+    def connect(self, level, a, b, at, width=0.95, head=DOOR_H):
         """A doorway between two rooms that share a wall, centred at coordinate `at` along it."""
-        self.doors.append((level, a, b, at, width))
+        self.doors.append((level, a, b, at, width, head))
 
-    def ext_door(self, level, room, side, at, width=1.0, main=False):
-        self.ext_doors.append((level, room, side, at, width, main))
+    def ext_door(self, level, room, side, at, width=1.0, main=False, head=DOOR_H):
+        self.ext_doors.append((level, room, side, at, width, main, head))
         if main:
             self.main_door_x = at
 
@@ -144,9 +144,9 @@ class Building:
     def _door_openings(self, level, ra, rb):
         out = []
         zf = self.levels[level]["floor"]
-        for lv, a, b, at, w in self.doors:
+        for lv, a, b, at, w, head in self.doors:
             if lv == level and {a, b} == {ra.name, rb.name}:
-                out.append((at - w / 2, at + w / 2, zf, zf + DOOR_H))
+                out.append((at - w / 2, at + w / 2, zf, zf + head))
         return out
 
     def _windows(self, level, side, c, a0, a1, doors):
@@ -199,9 +199,9 @@ class Building:
                 inward = 1 if side in "SW" else -1
                 c_out = c - T if inward > 0 else c + T
                 doors = []
-                for lv2, room, dside, at, w, main in self.ext_doors:
+                for lv2, room, dside, at, w, main, head in self.ext_doors:
                     if lv2 == k and dside == side and a0 - 0.01 <= at <= a1 + 0.01:
-                        doors.append((at - w / 2, at + w / 2, zf, zf + DOOR_H))
+                        doors.append((at - w / 2, at + w / 2, zf, zf + head))
                 windows = self._windows(k, side, c, a0, a1, doors)
                 openings = doors + windows
                 if axis == "x":
@@ -254,7 +254,7 @@ class Building:
                 if r.ceiling:
                     self.inn.flat_rect("-z", zc, r.x0, r.x1, r.y0, r.y1, "ceiling")
             # thresholds through the outside doors
-            for lv2, room, side, at, w, main in self.ext_doors:
+            for lv2, room, side, at, w, main, head in self.ext_doors:
                 if lv2 != k:
                     continue
                 r = self.room(k, room)
