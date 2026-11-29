@@ -158,8 +158,10 @@ func _plan_shots() -> void:
 			_add("ts_upstairs", t2 * Vector3(5.0, 4.6, -3.0), t2 * Vector3(4.6, 4.2, -9.0))
 			break
 	# the wider world
-	_add("bridge_main", _eye(205, -14), _eye(262, -14, 1.0))
-	_add("creek", _eye(215, 30, 1.7), _eye(240, 8, 0.2))
+	_add("bridge_main", _eye(212, -9), _eye(262, -10, 1.0))
+	_add("creek", _eye(228, 14, 1.7), _eye(242, -8, 0.5))
+	_add("bridge_mill", _eye(205, 213), _eye(258, 210, 0.5))
+	_add("bridge_ridge", _eye(232, -160), _eye(284, -161, 0.5))
 	_add("lake", _eye(330, -300, 2.5), _eye(400, -400, 0.0))
 	_add("hill_view", _eye(-70, -150), _eye(-78, -330, 8.0))
 	_add("church_hill", _eye(-70, -300), _eye(-84, -400, 4.0))

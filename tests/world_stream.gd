@@ -17,6 +17,7 @@ var started := 0
 var failures := 0
 var ray_checked := false
 var max_chunks := 0
+var lake_start := Vector2.ZERO       # a dry point on the lake shore, set once the plan exists
 
 
 func _initialize() -> void:
@@ -28,6 +29,7 @@ func _initialize() -> void:
 	world.focus = focus
 	root.add_child(world)
 	started = Time.get_ticks_msec()
+	lake_start = Vector2(536.0, -330.0)               # overwritten from the plan as soon as it is ready (see _process)
 
 
 func check(ok: bool, what: String) -> void:
@@ -42,15 +44,19 @@ func _elapsed() -> float:
 
 func _process(_delta: float) -> bool:
 	max_chunks = maxi(max_chunks, world.chunks.size())
-	if _elapsed() > 90.0:
-		check(false, "timed out in stage '%s' after 90 s" % stage)
+	if _elapsed() > 240.0:
+		check(false, "timed out in stage '%s' after 240 s" % stage)
 		return _finish()
 	match stage:
 		"load":
 			if world.is_ready() and world.is_area_loaded(START, 60.0):
 				print("world_stream: ready after %.1f s with %d chunks (plan %d ms, kits %d ms)" % [_elapsed(), world.chunks.size(), world.stats.plan_ms, world.stats.kits_ms])
 				check(world.chunks.size() >= 15, "a good number of chunks around the start (%d)" % world.chunks.size())
+				lake_start = _find_shore()
 				stage = "rays"
+		"lake_jump":
+			if world.is_area_loaded(lake_start, 60.0):
+				stage = "lake_walk"
 		"jump":
 			var target: Vector2 = JUMPS[jump_index]
 			if world.is_area_loaded(target, 60.0):
@@ -63,13 +69,18 @@ func _process(_delta: float) -> bool:
 
 
 func _physics_process(_delta: float) -> bool:
+	if stage == "lake_walk":
+		_walk_into_the_lake()
+		return _finish()
 	if stage != "rays":
 		return false
 	var at: Vector2 = START if jump_index < 0 else JUMPS[jump_index]
 	_check_collision(at)
 	jump_index += 1
 	if jump_index >= JUMPS.size():
-		return _finish()
+		stage = "lake_jump"
+		focus.position = Vector3(lake_start.x, world.plan.terrain.height(lake_start.x, lake_start.y), lake_start.y)
+		return false
 	stage = "jump"
 	var target: Vector2 = JUMPS[jump_index]
 	focus.position = Vector3(target.x, world.plan.terrain.height(target.x, target.y), target.y)
@@ -147,6 +158,48 @@ func _check_collision(at: Vector2) -> void:
 	print("world_stream: at %s: %d buildings tested (walls missing %d, floors missing %d)" % [at, tested, no_wall, no_floor])
 	check(no_wall == 0, "around %s every building has solid walls (%d of %d have none)" % [at, no_wall, tested])
 	check(no_floor == 0, "around %s every building has a walkable ground floor (%d of %d have none)" % [at, no_floor, tested])
+
+
+# A dry point 14 m back from the water's edge, east of the lake's middle.
+func _find_shore() -> Vector2:
+	var plan := world.plan
+	var dir := Vector2(1.0, 0.25).normalized()
+	for k in range(20, 400):
+		var q: Vector2 = plan.lake.c + dir * float(k) * 1.0
+		if plan.terrain.height(q.x, q.y) > float(plan.lake.level) + 0.6 and not plan.occ.has(q.x, q.y, OccGrid.ROAD | OccGrid.BUILDING):
+			return q + dir * 14.0
+	return Vector2(536.0, -330.0)
+
+
+# A body like the player's walks from dry land towards the middle of the lake: it must stop before the water gets deeper than the knees.
+func _walk_into_the_lake() -> void:
+	var plan := world.plan
+	var dir: Vector2 = (plan.lake.c - lake_start).normalized()
+	var body := CharacterBody3D.new()
+	body.collision_layer = 0
+	body.collision_mask = SOLID_LAYER
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.28
+	cap.height = 1.6
+	var cs := CollisionShape3D.new()
+	cs.shape = cap
+	body.add_child(cs)
+	root.add_child(body)
+	var pos := lake_start
+	var steps := 0
+	for i in 400:
+		body.global_position = Vector3(pos.x, plan.terrain.height(pos.x, pos.y) + 0.3 + 0.8, pos.y)
+		var hit := body.move_and_collide(Vector3(dir.x, 0.0, dir.y) * 0.15)
+		if hit != null:
+			break
+		pos = Vector2(body.global_position.x, body.global_position.z)
+		steps += 1
+	var depth: float = float(plan.lake.level) - plan.terrain.height(pos.x, pos.y)
+	print("world_stream: walked %.1f m towards the lake from %s and stopped where the water is %.2f m deep" % [steps * 0.15, lake_start, depth])
+	check(steps * 0.15 > 3.0, "the walk towards the lake got somewhere (%.1f m)" % (steps * 0.15))
+	check(steps < 399, "something stops you walking across the lake")
+	check(depth < 0.7, "you cannot wade deeper than the knees (stopped in %.2f m of water)" % depth)
+	body.queue_free()
 
 
 func _finish() -> bool:

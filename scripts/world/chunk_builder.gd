@@ -157,6 +157,13 @@ func _build_near(c: Vector2i) -> Dictionary:
 	hm.map_depth = CELLS + 1
 	hm.map_data = out.heightmap
 	out["height_shape"] = hm
+	if out.has("lake_map"):
+		var lake_hm := HeightMapShape3D.new()
+		lake_hm.map_width = CELLS + 1
+		lake_hm.map_depth = CELLS + 1
+		lake_hm.map_data = out.lake_map
+		out["lake_shape"] = lake_hm
+		out.erase("lake_map")
 	if (out.ground_walk as PackedVector3Array).size() >= 3:
 		var road_shape := ConcavePolygonShape3D.new()
 		road_shape.set_faces(out.ground_walk)
@@ -207,8 +214,11 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 	var b: MeshBatch = out.far_ground if far else _batch(out.ground, "lawn")
 	var base := b.vertex_count()
 	var map := PackedFloat32Array()
+	var lake_map := PackedFloat32Array()
+	var any_deep := false
 	if not far:
 		map.resize(n * n)
+		lake_map.resize(n * n)
 	var lawn_far: Color = _far_lin.lawn
 	for j in n:
 		for i in n:
@@ -230,8 +240,11 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 				col.a = 1.0 - earth * 0.85                              # the ground shader blends lawn into forest floor by this
 			b.vertex(Vector3(x, h[k], z), nrm, Vector2(x, z), col)
 			if not far:
-				# the lake is too deep to wade: the walkable ground rises like a cliff where it is more than knee-deep (the picture is unchanged)
-				map[j * n + i] = float(plan.lake.level) + 6.0 if (not plan.lake.is_empty() and h[k] < float(plan.lake.level) - 0.55 and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r)) else h[k]
+				map[j * n + i] = h[k]
+				# the lake is too deep to wade: where it is more than knee-deep there is an invisible cliff for the player's body (solid layer)
+				var deep := not plan.lake.is_empty() and h[k] < float(plan.lake.level) - 0.45 and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r)
+				lake_map[j * n + i] = float(plan.lake.level) + 6.0 if deep else -40.0
+				any_deep = any_deep or deep
 	for j in cells:
 		for i in cells:
 			var a := base + j * n + i
@@ -243,6 +256,8 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 				b.tri_facing(a + 1, a + n + 1, a + n, Vector3.UP)
 	if not far:
 		out.heightmap = map
+		if any_deep:
+			out["lake_map"] = lake_map
 
 
 # ---- roads ---------------------------------------------------------------------------------------------------------------------------

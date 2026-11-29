@@ -559,6 +559,17 @@ func _step_ground_collision(rec: Dictionary) -> void:
 		cr.shape = rec.near_data.road_shape
 		body.add_child(cr)
 	_group(rec, "colliders").add_child(body)
+	if rec.near_data.has("lake_shape"):
+		# deep water: a cliff only the player's body (solid layer) feels, so you can wade to your knees and no further
+		var wall := StaticBody3D.new()
+		wall.name = "LakeWall"
+		wall.collision_layer = SOLID_LAYER
+		wall.collision_mask = 0
+		var wcs := CollisionShape3D.new()
+		wcs.shape = rec.near_data.lake_shape
+		wcs.transform = cs.transform
+		wall.add_child(wcs)
+		_group(rec, "colliders").add_child(wall)
 
 
 func _step_solid(rec: Dictionary, start: int) -> void:
