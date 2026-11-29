@@ -135,6 +135,41 @@ func grass_density_at(x: float, z: float) -> float:
 	return _cover_bilinear(grass_grid, x, z)
 
 
+# The farmland south-west of the town is a patchwork of fields (80 x 120 m): meadow, wheat, green crops, ploughed earth, fallow, each with
+# stripes (rows) running one way or the other. Returns {tint: the colour the lawn is multiplied by, earth: how much forest-floor texture shows
+# through}. Only vertex colours: no geometry, no draw calls.
+const FARM_RECT := Rect2(-640.0, 225.0, 560.0, 330.0)
+const FIELD_W := 80.0
+const FIELD_H := 120.0
+
+
+func field_at(x: float, z: float) -> Dictionary:
+	if not FARM_RECT.has_point(Vector2(x, z)):
+		return {"tint": Color.WHITE, "earth": 0.0}
+	var fx := int(floor((x - FARM_RECT.position.x) / FIELD_W))
+	var fz := int(floor((z - FARM_RECT.position.y) / FIELD_H))
+	var kind := int(Geo.hash01(fx, fz, 901) * 5.0)
+	var along_x := Geo.hash01(fx, fz, 903) < 0.5
+	var row := fposmod((z if along_x else x) / 7.0, 2.0) < 1.0
+	# soften the edge of each field into the next
+	var ex := minf(fposmod(x - FARM_RECT.position.x, FIELD_W), FIELD_W - fposmod(x - FARM_RECT.position.x, FIELD_W))
+	var ez := minf(fposmod(z - FARM_RECT.position.y, FIELD_H), FIELD_H - fposmod(z - FARM_RECT.position.y, FIELD_H))
+	var inside := clampf(minf(ex, ez) / 5.0, 0.0, 1.0)
+	var tint := Color.WHITE
+	var earth := 0.0
+	match kind:
+		1:      # wheat
+			tint = Color(1.30, 1.12, 0.62) if row else Color(1.16, 1.0, 0.52)
+		2:      # green crops
+			tint = Color(0.78, 1.05, 0.62) if row else Color(0.68, 0.94, 0.54)
+		3:      # ploughed
+			tint = Color(0.82, 0.60, 0.44) if row else Color(0.64, 0.46, 0.34)
+			earth = 0.8
+		4:      # fallow
+			tint = Color(1.1, 1.0, 0.72) if row else Color(1.0, 0.92, 0.66)
+	return {"tint": Color.WHITE.lerp(tint, inside), "earth": earth * inside}
+
+
 # 0 in the open .. 1 deep in the woods: the ground there is darker and greener (shade, leaf litter).
 func forest_at(x: float, z: float) -> float:
 	return clampf(_cover_bilinear(tree_grid, x, z) * 2.2, 0.0, 1.0)

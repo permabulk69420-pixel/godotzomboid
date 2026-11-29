@@ -217,9 +217,17 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 			var z := z0 + j * step
 			var nrm := Vector3(h[k - 1] - h[k + 1], 2.0 * step, h[k - m] - h[k + m]).normalized()
 			var wild := plan.terrain.wildness(x, z)
-			var col := plan.terrain.lawn_colour(x, z, wild)
+			var col := plan.terrain.lawn_colour(x, z, wild) * _floor_tint(x, z)
+			var earth := _earth_at(x, z, nrm.y)
+			if not plan.occ.has(x, z, OccGrid.ROAD | OccGrid.LOT | OccGrid.BUILDING | OccGrid.PAVED):
+				var field := plan.field_at(x, z)                       # crops and ploughed earth in the farmland
+				col *= field.tint as Color
+				earth = maxf(earth, float(field.earth))
 			if far:
-				col = Color(lawn_far.r * col.r, lawn_far.g * col.g, lawn_far.b * col.b)
+				var base_far := lawn_far.lerp(_far_lin.forest_floor, earth * 0.85)
+				col = Color(base_far.r * col.r, base_far.g * col.g, base_far.b * col.b)
+			else:
+				col.a = 1.0 - earth * 0.85                              # the ground shader blends lawn into forest floor by this
 			b.vertex(Vector3(x, h[k], z), nrm, Vector2(x, z), col)
 			if not far:
 				map[j * n + i] = h[k]

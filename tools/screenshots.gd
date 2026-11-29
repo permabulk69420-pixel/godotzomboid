@@ -47,6 +47,9 @@ func _process(_delta: float) -> bool:
 		root.add_child(camera)
 		camera.current = true
 		_plan_shots()
+		if shots.is_empty():
+			printerr("screenshots: no viewpoint matches --only=%s" % ",".join(only))
+			return true
 		stage = "shoot"
 		shot_index = 0
 		_place(shots[0])
@@ -200,6 +203,9 @@ func _plan_shots() -> void:
 	_add("junction_hill", _eye(-300, -250, 2.5), _eye(-327, -271, 0.5))
 	_add("junction_hill2", _eye(-355, -300, 2.5), _eye(-340, -301, 0.5))
 	_add("junction_east", _eye(430, 50, 2.5), _eye(452, 70, 0.5))
+	_add("fields", _eye(-250, 300, 6.0), _eye(-330, 400, 0.0))
+	_add("fields_aerial", Vector3(-300, 90, 240), Vector3(-300, 0, 400))
+	_add("woods_floor", _eye(-500, 100, 1.7), _eye(-470, 120, 0.2))
 	# the new districts: downtown, strip, industrial, school, church, farm, lake cabins
 	_add("downtown_main", _eye(318, -14, 1.7), _eye(372, -20, 2.2))
 	_add("downtown_street", _eye(300, -60, 1.7), _eye(300, 0, 2.5))
