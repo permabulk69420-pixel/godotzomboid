@@ -28,6 +28,7 @@ var tree_grid := PackedFloat32Array()
 var mix_grid := PackedByteArray()
 var grass_grid := PackedFloat32Array()
 var cover_n := 0
+var creek_near := PackedByteArray()   # 1 for 32 m cells near the creek (see index_creek)
 var stats := {}
 var debug_counts := {}
 
@@ -47,16 +48,46 @@ func generate(world_seed: int = 1) -> WorldPlan:
 	return self
 
 
-# Distance from p to the creek's centre line (INF if there is no creek), and the water level beside it.
-func creek_distance(p: Vector2) -> float:
+# Which 32 m cells lie within about 60 m of the creek, so that the (many) questions about points far from it are answered without
+# walking its whole centre line. Call once the creek is set.
+func index_creek() -> void:
+	creek_near = PackedByteArray()
 	if creek.is_empty():
+		return
+	var n := int(ceil(HALF * 2.0 / WorldTerrain.GRID_CELL))
+	creek_near.resize(n * n)
+	creek_near.fill(0)
+	var pts: PackedVector2Array = creek.pts
+	for p in pts:
+		var cx := clampi(int(floor((p.x + HALF) / WorldTerrain.GRID_CELL)), 0, n - 1)
+		var cz := clampi(int(floor((p.y + HALF) / WorldTerrain.GRID_CELL)), 0, n - 1)
+		for dz in range(-2, 3):
+			for dx in range(-2, 3):
+				var ix := cx + dx
+				var iz := cz + dz
+				if ix >= 0 and ix < n and iz >= 0 and iz < n:
+					creek_near[iz * n + ix] = 1
+
+
+func _near_creek(p: Vector2) -> bool:
+	if creek_near.is_empty():
+		return not creek.is_empty()
+	var n := int(ceil(HALF * 2.0 / WorldTerrain.GRID_CELL))
+	var cx := clampi(int(floor((p.x + HALF) / WorldTerrain.GRID_CELL)), 0, n - 1)
+	var cz := clampi(int(floor((p.y + HALF) / WorldTerrain.GRID_CELL)), 0, n - 1)
+	return creek_near[cz * n + cx] != 0
+
+
+# Distance from p to the creek's centre line (INF if there is no creek or p is far from it).
+func creek_distance(p: Vector2) -> float:
+	if creek.is_empty() or not _near_creek(p):
 		return INF
 	return Geo.closest_on_polyline(creek.pts, creek.cum, p).dist
 
 
 # The lowest a road may run at p: clear of the water where it crosses the creek (-INF elsewhere).
 func road_floor(p: Vector2) -> float:
-	if creek.is_empty():
+	if creek.is_empty() or not _near_creek(p):
 		return -INF
 	var hit := Geo.closest_on_polyline(creek.pts, creek.cum, p)
 	if hit.dist > float(creek.half) + 14.0:
@@ -158,7 +189,15 @@ func stamp_roads() -> void:
 			low = minf(low, n.poly_h[i])
 		var extra: float = RoadProfiles.corridor_of(n.poly_kind) - RoadProfiles.half_of(n.poly_kind) + 0.4
 		occ.stamp_disc(n.pos, reach + extra, OccGrid.ROAD)
-		terrain.add_segment(n.pos, n.pos, low - BED, low - BED, reach + 0.2, 1.4, WorldTerrain.K_ROAD)
+		# the ground under a junction follows its surface: a ray from the centre to every point of the outline, and the bands round the outside
+		var npos: Vector2 = n.pos
+		for i in poly.size():
+			terrain.add_segment(npos, poly[i], float(n.h) - BED, float(n.poly_h[i]) - BED, 1.7, 1.4, WorldTerrain.K_ROAD)
+		for o: Dictionary in n.outlines:
+			var opts: PackedVector2Array = o.pts
+			var band := maxf(RoadProfiles.corridor_of(o.kind_a) - RoadProfiles.half_of(o.kind_a), RoadProfiles.corridor_of(o.kind_b) - RoadProfiles.half_of(o.kind_b)) + 0.15
+			for j in opts.size() - 1:
+				terrain.add_segment(opts[j], opts[j + 1], float(o.h[j]) - BED, float(o.h[j + 1]) - BED, band, 1.4, WorldTerrain.K_ROAD)
 
 
 # Water: the creek's channel is cut into the terrain and its surface recorded; the lake is a basin with a water level.

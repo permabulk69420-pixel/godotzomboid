@@ -153,6 +153,7 @@ static func _water(plan: WorldPlan) -> void:
 		cur = minf(cur - 0.004, sm[i] - depth)                              # it never rises
 		level[i] = cur
 	plan.creek = {"pts": pts, "cum": cum, "level": level, "half": 4.5}
+	plan.index_creek()
 
 
 # ---- roads ----------------------------------------------------------------------------------------------------------------------------
@@ -367,18 +368,64 @@ static func _park_paths(plan: WorldPlan) -> void:
 
 static func _zones() -> Dictionary:
 	var ranch: Array = [["house_0", 1.0], ["house_1", 1.0], ["house_2", 1.0], ["house_3", 1.0], ["house_4", 1.0], ["house_5", 1.0], ["house_6", 1.0], ["house_7", 1.0]]
+	var bungalows: Array = [["bungalow_a", 1.2], ["bungalow_b", 1.2], ["bungalow_c", 1.2]]
+	var commercial := {"fence": false, "side_drive": false, "yard": "paved", "paving": "asphalt", "bays": true}
 	return {
-		"old": {"types": ranch + [["twostorey_a", 2.0]], "lot_w": Vector2(17, 26), "setback": Vector2(7, 9.5), "max_depth": 34.0, "gap": 0.04, "wild": Vector3(0.35, 0.45, 0.2)},
-		"cul": {"types": ranch + [["twostorey_a", 3.0]], "lot_w": Vector2(21, 29), "setback": Vector2(8, 12), "max_depth": 40.0, "gap": 0.02, "wild": Vector3(0.5, 0.4, 0.1)},
+		"old": {"types": ranch + bungalows + [["twostorey_a", 2.0]], "lot_w": Vector2(17, 26), "setback": Vector2(7, 9.5), "max_depth": 34.0, "gap": 0.04, "wild": Vector3(0.35, 0.45, 0.2)},
+		"cul": {"types": ranch + bungalows + [["twostorey_a", 3.0]], "lot_w": Vector2(21, 29), "setback": Vector2(8, 12), "max_depth": 40.0, "gap": 0.02, "wild": Vector3(0.5, 0.4, 0.1)},
 		"estate": {"types": [["twostorey_a", 1.0]], "lot_w": Vector2(34, 46), "setback": Vector2(16, 26), "max_depth": 64.0, "gap": 0.1, "wild": Vector3(0.3, 0.4, 0.3), "fence": false},
-		"hill": {"types": [["house_3", 1.0]], "lot_w": Vector2(30, 40), "setback": Vector2(12, 18), "max_depth": 40.0, "gap": 0.7, "wild": Vector3(0.1, 0.4, 0.5), "fence": false},
-		"farm": {"types": [["house_7", 1.0], ["house_3", 1.0]], "lot_w": Vector2(46, 70), "setback": Vector2(18, 30), "max_depth": 80.0, "gap": 0.35, "wild": Vector3(0.1, 0.4, 0.5), "fence": false},
-		"lake": {"types": [["house_3", 1.0], ["house_7", 1.0]], "lot_w": Vector2(28, 40), "setback": Vector2(14, 22), "max_depth": 60.0, "gap": 0.3, "wild": Vector3(0.2, 0.4, 0.4), "fence": false},
+		"hill": {"types": [["house_3", 1.0], ["bungalow_b", 1.0], ["cabin_b", 0.6]], "lot_w": Vector2(30, 40), "setback": Vector2(12, 18), "max_depth": 40.0, "gap": 0.7,
+			"wild": Vector3(0.1, 0.4, 0.5), "fence": false,
+			"bulb": {"types": [["church_a", 1.0]], "lot_w": Vector2(18, 22), "setback": Vector2(6, 9), "max_depth": 60.0, "gap": 0.0, "max_count": 1, "fence": false, "side_drive": false,
+				"wild": Vector3(0.2, 0.5, 0.3), "walls": [["siding", 2.0], ["stucco", 1.0], ["brick", 1.0]]}},
+		"farm": {"types": [["twostorey_a", 1.0], ["house_7", 0.8], ["barn_a", 1.5], ["barn_b", 1.2], ["cabin_a", 0.3]], "lot_w": Vector2(40, 64), "setback": Vector2(16, 28),
+			"max_depth": 80.0, "gap": 0.25, "wild": Vector3(0.1, 0.4, 0.5), "fence": false, "walls": [["siding", 1.0]]},
+		"lake": {"types": [["cabin_a", 2.0], ["cabin_b", 2.0], ["bungalow_b", 0.6]], "lot_w": Vector2(24, 34), "setback": Vector2(10, 16), "max_depth": 60.0, "gap": 0.3,
+			"wild": Vector3(0.2, 0.4, 0.4), "fence": false},
+		"downtown": {"types": [["shop_a", 1.0], ["shop_b", 1.0], ["shop_c", 1.0], ["diner_a", 0.25]], "lot_w": Vector2(8, 9), "tight": true, "tight_gap": 0.4, "urban": true, "setback": Vector2(0.8, 1.6),
+			"max_depth": 24.0, "gap": 0.0, "wild": Vector3(0.1, 0.35, 0.55), "fence": false, "side_drive": false, "margin": 0.3, "walls": [["brick", 2.0], ["factory_brick", 1.0], ["stucco", 1.0], ["concrete_wall", 0.5]]},
+		"apartments": {"types": [["apartment_a", 1.0], ["apartment_b", 1.0]], "lot_w": Vector2(26, 32), "setback": Vector2(8, 11), "max_depth": 34.0, "gap": 0.05,
+			"wild": Vector3(0.2, 0.4, 0.4)}.merged(commercial),
+		"strip": {"types": [["strip_a", 1.0], ["strip_b", 1.0], ["supermarket_a", 0.8], ["diner_a", 0.6]], "lot_w": Vector2(30, 40), "setback": Vector2(19, 24), "max_depth": 62.0,
+			"gap": 0.0, "wild": Vector3(0.15, 0.4, 0.45)}.merged(commercial),
+		"industrial": {"types": [["warehouse_a", 1.0], ["warehouse_b", 1.0], ["warehouse_c", 1.0]], "lot_w": Vector2(34, 56), "setback": Vector2(12, 18), "max_depth": 72.0, "gap": 0.1,
+			"wild": Vector3(0.1, 0.3, 0.6), "bays": false, "paving": "gravel"}.merged({"fence": false, "side_drive": false, "yard": "paved"}),
 	}
+
+
+# Special places, placed before the zones fill in the rest so that ordinary lots do not take their ground.
+static func _landmarks() -> Array:
+	var commercial := {"fence": false, "side_drive": false, "yard": "paved", "gap": 0.0, "max_count": 1}
+	return [
+		{"road": "School Street", "s_from": 26.0, "s_to": 160.0, "prm": {"types": [["school_a", 1.0], ["school_b", 1.0]], "lot_w": Vector2(58, 66), "setback": Vector2(16, 20),
+			"max_depth": 44.0, "zone": "school", "paving": "asphalt", "bays": true, "wild": Vector3(0.3, 0.5, 0.2)}.merged(commercial)},
+		{"road": "East Road", "nth": 0, "s_from": 18.0, "s_to": 110.0, "prm": {"types": [["petrol_a", 1.0]], "lot_w": Vector2(26, 30), "setback": Vector2(15.5, 17.0),
+			"max_depth": 30.0, "zone": "strip", "paving": "concrete", "bays": false, "wild": Vector3(0.3, 0.5, 0.2)}.merged(commercial)},
+	]
+
+
+static func _road_named(plan: WorldPlan, road_name: String, nth: int) -> int:
+	var seen := 0
+	for r: Dictionary in plan.net.roads:
+		if r.name == road_name:
+			if seen == nth:
+				return r.id
+			seen += 1
+	return -1
 
 
 static func _place_lots(plan: WorldPlan) -> void:
 	var zones := _zones()
+	for spec: Dictionary in _landmarks():
+		var rid := _road_named(plan, spec.road, int(spec.get("nth", 0)))
+		if rid < 0:
+			continue
+		var prm: Dictionary = (spec.prm as Dictionary).duplicate()
+		prm["s_from"] = spec.get("s_from", 0.0)
+		prm["s_to"] = spec.get("s_to", 1e9)
+		for side in [1, -1]:
+			if LotPlacer.place_row(plan, rid, side, prm) > 0:
+				break
 	for r: Dictionary in plan.net.roads:
 		var zone: String = r.opts.get("zone", "")
 		if not zones.has(zone):
@@ -386,6 +433,7 @@ static func _place_lots(plan: WorldPlan) -> void:
 		if r.kind in ["arterial", "alley", "path", "track"]:
 			continue
 		var prm: Dictionary = (zones[zone] as Dictionary).duplicate()
+		prm.erase("bulb")
 		prm["zone"] = zone
 		for side in [1, -1]:
 			LotPlacer.place_row(plan, r.id, side, prm)
@@ -396,5 +444,8 @@ static func _place_lots(plan: WorldPlan) -> void:
 		var zone: String = plan.net.roads[n.edges[0].road].opts.get("zone", "")
 		if zones.has(zone):
 			var prm: Dictionary = (zones[zone] as Dictionary).duplicate()
+			if prm.has("bulb"):
+				prm = (prm.bulb as Dictionary).duplicate()
 			prm["zone"] = zone
 			LotPlacer.place_around(plan, n.id, prm)
+	LotPlacer.level_buildings(plan)

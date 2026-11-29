@@ -77,6 +77,16 @@ func _plan_job() -> void:
 	_plan_done = true
 
 
+# The workers use this node's plan, builder and mutex, so they must be finished before it goes (quitting while chunks are being built).
+func _exit_tree() -> void:
+	if _plan_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_plan_task)
+		_plan_task = -1
+	for key: String in _pending:
+		WorkerThreadPool.wait_for_task_completion(_pending[key])
+	_pending.clear()
+
+
 func loading_text() -> String:
 	return _loading_text
 
@@ -91,6 +101,7 @@ func _process(delta: float) -> void:
 			_loading_text = "Generating the world..."
 			if _plan_done:
 				WorkerThreadPool.wait_for_task_completion(_plan_task)
+				_plan_task = -1
 				_begin_prepare()
 		"preparing":
 			_prepare_step()

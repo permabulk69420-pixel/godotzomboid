@@ -100,7 +100,7 @@ static func _make_far_mesh() -> ArrayMesh:
 
 
 static func _far_leaf(t: float) -> Color:
-	return Color(0.028, 0.05, 0.018).lerp(Color(0.082, 0.125, 0.038), t)
+	return Color(0.045, 0.085, 0.03).lerp(Color(0.14, 0.22, 0.065), t)
 
 
 # A tapered four-sided trunk without caps, `height` tall.
@@ -122,14 +122,14 @@ static func _make_far_cone() -> ArrayMesh:
 	_far_trunk(b, 0.2, 0.05)
 	var base_y := 0.1
 	var count := 7
-	var apex := b.vertex(Vector3(0, 1.0, 0), Vector3.UP, Vector2.ZERO, Color(0.045, 0.085, 0.035))
+	var apex := b.vertex(Vector3(0, 1.0, 0), Vector3.UP, Vector2.ZERO, Color(0.07, 0.13, 0.055))
 	var ring_start := b.vertex_count()
 	for k in count:
 		var a := TAU * k / count
 		var rad := 0.9 + 0.2 * Geo.hash01(k, 3, 17)
 		var n := Vector3(cos(a), 0.55, sin(a)).normalized()
-		b.vertex(Vector3(cos(a) * rad, base_y + 0.04 * Geo.hash01(k, 5, 19), sin(a) * rad), n, Vector2.ZERO, Color(0.02, 0.045, 0.02))
-	var bottom := b.vertex(Vector3(0, base_y, 0), Vector3.DOWN, Vector2.ZERO, Color(0.02, 0.04, 0.02))
+		b.vertex(Vector3(cos(a) * rad, base_y + 0.04 * Geo.hash01(k, 5, 19), sin(a) * rad), n, Vector2.ZERO, Color(0.035, 0.075, 0.035))
+	var bottom := b.vertex(Vector3(0, base_y, 0), Vector3.DOWN, Vector2.ZERO, Color(0.03, 0.06, 0.03))
 	for k in count:
 		var k2 := (k + 1) % count
 		b.tri_facing(apex, ring_start + k, ring_start + k2, Vector3(cos(TAU * (k + 0.5) / count), 0.5, sin(TAU * (k + 0.5) / count)))

@@ -6,11 +6,14 @@
 #
 # Parameters (prm): types [[key, weight]], lot_w Vector2, setback Vector2, max_depth, gap (chance of an empty plot), wild Vector3 (weights of
 # overgrowth 0/1/2), walls [[texture kind, weight]] (default: the building's own list), fence, side_drive, urban (flush to the footpath, no
-# yard), margin (extra clearance round a building's footprint), district.
+# yard), margin (extra clearance round a building's footprint), district, tight (lots exactly as wide as their building, so shops touch),
+# s_from / s_to (only part of the road), max_count (stop after this many), yard ("lawn" or "paved": parking or a works yard in front),
+# paving (the material of that yard), bays (mark parking bays on it), end_margin.
 class_name LotPlacer
 extends RefCounted
 
 const BLOCKERS := OccGrid.ROAD | OccGrid.BUILDING | OccGrid.WATER | OccGrid.LOT | OccGrid.CLEAR
+const SIDE_BLOCKERS := OccGrid.BUILDING | OccGrid.WATER | OccGrid.LOT | OccGrid.CLEAR       # along a lot's sides only other lots matter (a lot may graze a side street's verge)
 
 
 # Walk along one side of a road (side = +1 for the left of its direction of travel, -1 for the right) placing buildings.
@@ -18,19 +21,23 @@ static func place_row(plan: WorldPlan, rid: int, side: int, prm: Dictionary) -> 
 	var road: Dictionary = plan.net.roads[rid]
 	var corridor := RoadProfiles.corridor_of(road.kind)
 	var end_margin: float = prm.get("end_margin", 3.0)
-	var s: float = float(road.trim[0]) + end_margin
-	var s_end: float = float(road.len) - float(road.trim[1]) - end_margin
+	var s: float = maxf(float(road.trim[0]) + end_margin, float(prm.get("s_from", 0.0)))
+	var s_end: float = minf(float(road.len) - float(road.trim[1]) - end_margin, float(prm.get("s_to", 1e9)))
+	var max_count: int = prm.get("max_count", 1 << 20)
 	var rng := plan.rng
 	var pts: PackedVector2Array = road.pts
 	var cum: PackedFloat32Array = road.cum
 	var placed := 0
 	var guard := 0
-	while s < s_end - 5.0 and guard < 600:
+	while s < s_end - 5.0 and guard < 600 and placed < max_count:
 		guard += 1
 		var key := _pick(rng, prm.types)
 		var entry := BuildingCatalog.get_entry(key) if key != "" else {}
 		var lot_min: float = float(entry.get("lot_min", 12.0))
 		var lot_w := maxf(rng.randf_range((prm.lot_w as Vector2).x, (prm.lot_w as Vector2).y), lot_min)
+		if prm.get("tight", false) and key != "":
+			lot_w = float(entry.max_x) - float(entry.min_x) + float(prm.get("tight_gap", 0.5))
+			lot_min = lot_w
 		if s + lot_w > s_end:
 			lot_w = s_end - s
 			if lot_w < lot_min:
@@ -55,15 +62,12 @@ static func place_row(plan: WorldPlan, rid: int, side: int, prm: Dictionary) -> 
 	return placed
 
 
-# Lots round the far side of a cul-de-sac's turning circle. `nid` is the dead-end node (its style is "bulb").
+# Lots round the far side of a cul-de-sac's turning circle. `nid` is the dead-end node (its style is "bulb"). The circle's edge is found
+# by walking out from its centre until the road's footprint in the occupancy grid ends, so fillets and wide kerbs never get built over.
 static func place_around(plan: WorldPlan, nid: int, prm: Dictionary) -> int:
 	var node: Dictionary = plan.net.nodes[nid]
 	var edge: Dictionary = node.edges[0]
 	var road: Dictionary = plan.net.roads[edge.road]
-	var kind: String = road.kind
-	var corridor_out := RoadProfiles.corridor_of(kind) - RoadProfiles.half_of(kind)
-	var bulb_r: float = road.opts.get("bulb_radius", 11.5)
-	var radius := bulb_r + corridor_out
 	var c: Vector2 = node.pos
 	var into := plan.net._edge_dir(road, edge.end)             # from the circle's centre along the road
 	var ang0 := into.angle() + 1.15                           # leave the road's own mouth to the lots beside it
@@ -72,19 +76,21 @@ static func place_around(plan: WorldPlan, nid: int, prm: Dictionary) -> int:
 	var placed := 0
 	var ang := ang0
 	var guard := 0
-	while ang < ang1 - 0.2 and guard < 60:
+	var max_count: int = prm.get("max_count", 1 << 20)
+	while ang < ang1 - 0.2 and guard < 80 and placed < max_count:
 		guard += 1
 		var key := _pick(rng, prm.types)
 		var entry := BuildingCatalog.get_entry(key) if key != "" else {}
 		var w := maxf(rng.randf_range((prm.lot_w as Vector2).x, (prm.lot_w as Vector2).y), float(entry.get("lot_min", 12.0)))
-		var dang := w / radius
+		var dang := minf(w / _ring_radius(plan.occ, c, Vector2.from_angle(ang)), 0.9)      # a lot never wraps further round than this
 		if ang + dang > ang1:
 			break
 		var a_dir := Vector2.from_angle(ang)
 		var b_dir := Vector2.from_angle(ang + dang)
 		var mid_dir := Vector2.from_angle(ang + dang * 0.5)
 		var ctx := {"road": road.id, "side": 1, "s0": 0.0, "s1": 0.0, "out": mid_dir, "out0": a_dir, "out1": b_dir,
-			"a": c + a_dir * radius, "b": c + b_dir * radius, "front": c + mid_dir * radius, "h": float(node.h)}
+			"a": c + a_dir * _ring_radius(plan.occ, c, a_dir), "b": c + b_dir * _ring_radius(plan.occ, c, b_dir),
+			"front": c + mid_dir * _ring_radius(plan.occ, c, mid_dir), "h": float(node.h)}
 		var lot := _try_lot(plan, ctx, key, entry, prm)
 		if lot.is_empty():
 			ang += 0.08
@@ -93,6 +99,24 @@ static func place_around(plan: WorldPlan, nid: int, prm: Dictionary) -> int:
 		placed += 1
 		ang += dang
 	return placed
+
+
+# How far from `c` along `dir` the road's footprint reaches (the first free point beyond it).
+static func _ring_radius(occ: OccGrid, c: Vector2, dir: Vector2) -> float:
+	var d := 4.0
+	while d < 60.0 and occ.has(c.x + dir.x * d, c.y + dir.y * d, OccGrid.ROAD):
+		d += 1.0
+	return d - 0.3
+
+
+# Once every lot has been placed: a level foundation under each building, added last so that no neighbouring lot's ground can tilt it
+# (the terrain applies pads in the order they were added).
+static func level_buildings(plan: WorldPlan) -> void:
+	for lot: Dictionary in plan.lots:
+		if lot.building == "":
+			continue
+		var fp: Dictionary = lot.footprint
+		plan.terrain.add_pad(fp.centre, lot.xaxis, float(fp.hw) + 0.9, float(fp.hd) + 0.9, float(lot.h), 3.0)
 
 
 static func _pick(rng: RandomNumberGenerator, weighted: Array) -> String:
@@ -119,9 +143,12 @@ static func _try_lot(plan: WorldPlan, ctx: Dictionary, key: String, entry: Dicti
 	# (the probe starts a little way in, because the grid's 2 m cells make the first one beside the corridor unreliable)
 	var max_depth: float = prm.get("max_depth", 34.0)
 	var run := occ.free_run(front_pt + out * 2.5, out, max_depth + 3.0, BLOCKERS)
+	run = minf(run, occ.free_run((ctx.a as Vector2) + (ctx.out0 as Vector2) * 2.5, ctx.out0, max_depth + 3.0, SIDE_BLOCKERS))      # and along each side,
+	run = minf(run, occ.free_run((ctx.b as Vector2) + (ctx.out1 as Vector2) * 2.5, ctx.out1, max_depth + 3.0, SIDE_BLOCKERS))      # so lots do not overlap
 	var depth := minf(max_depth, run + 2.5 - 1.2)
 	var lot := {"road": ctx.road, "side": ctx.side, "s0": ctx.s0, "s1": ctx.s1, "frontage": (ctx.b as Vector2).distance_to(ctx.a), "building": "",
-		"district": prm.get("district", 0), "urban": urban, "zone": prm.get("zone", "")}
+		"district": prm.get("district", 0), "urban": urban, "zone": prm.get("zone", ""), "yard": prm.get("yard", "lawn"),
+		"paving": prm.get("paving", "asphalt"), "bays": prm.get("bays", false)}
 	var face := -out
 	var xaxis := Vector2(face.y, -face.x)
 	if key == "" or rng.randf() < float(prm.get("gap", 0.0)):
@@ -150,6 +177,14 @@ static func _try_lot(plan: WorldPlan, ctx: Dictionary, key: String, entry: Dicti
 	if plan.terrain.slope(origin.x, origin.y, 3.0) > float(prm.get("max_slope", 0.14)):
 		plan.count("too_steep")
 		return {}
+	var quad := PackedVector2Array([ctx.a, ctx.b, (ctx.b as Vector2) + (ctx.out1 as Vector2) * depth, (ctx.a as Vector2) + (ctx.out0 as Vector2) * depth])
+	var fnorm := Geo.left_of(xaxis)
+	var fhw := hw - margin
+	var fhd := hd - margin
+	for corner in [centre + xaxis * fhw + fnorm * fhd, centre + xaxis * fhw - fnorm * fhd, centre - xaxis * fhw - fnorm * fhd, centre - xaxis * fhw + fnorm * fhd]:
+		if not Geometry2D.is_point_in_polygon(corner, quad):
+			plan.count("outside_lot")
+			return {}
 	lot["building"] = key
 	lot["origin"] = origin
 	lot["yaw"] = atan2(face.x, face.y)

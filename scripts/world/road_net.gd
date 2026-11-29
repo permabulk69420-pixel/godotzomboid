@@ -26,7 +26,7 @@ var nodes: Array = []
 # ---- building the graph ------------------------------------------------------------------------------------------------------------
 
 func add_node(pos: Vector2) -> int:
-	nodes.append({"id": nodes.size(), "pos": pos, "h": 0.0, "edges": [], "outlines": [], "poly": PackedVector2Array(), "poly_h": PackedFloat32Array(),
+	nodes.append({"id": nodes.size(), "pos": pos, "h": 0.0, "plane": Vector2.ZERO, "edges": [], "outlines": [], "poly": PackedVector2Array(), "poly_h": PackedFloat32Array(),
 		"poly_kind": "local", "style": "junction"})
 	return nodes.size() - 1
 
@@ -125,13 +125,14 @@ func nearest_road_point(p: Vector2, max_dist: float) -> Dictionary:
 # ---- heights -------------------------------------------------------------------------------------------------------------------------
 
 # Surface heights: follow the natural ground smoothly (a road does not ride every bump), and meet its node heights exactly at both ends.
+const LEVEL_FLAT := 16.0          # roads follow their junction's plane this far from its centre,
+const LEVEL_RAMP := 14.0          # and rejoin the lie of the land over this much more
+
+
+# Heights in two passes: every road's own smoothed profile first (it follows the land without riding every bump), then each junction is
+# one plane fitted to the profiles that meet there (and a little to the land round it), so its surface is planar and the ground under it can
+# follow it exactly; each road then lies in that plane near the junction and eases back to its profile.
 func compute_heights(base_height: Callable, floor_fn: Callable = Callable()) -> void:
-	for n: Dictionary in nodes:
-		var p: Vector2 = n.pos
-		var sum: float = base_height.call(p)
-		for k in 4:
-			sum += base_height.call(p + Vector2.from_angle(k * PI * 0.5) * 6.0)
-		n.h = sum / 5.0
 	for r: Dictionary in roads:
 		var count: int = r.pts.size()
 		var h := PackedFloat32Array()
@@ -153,12 +154,93 @@ func compute_heights(base_height: Callable, floor_fn: Callable = Callable()) -> 
 					h = _smooth(h, 3)
 				for i in count:
 					h[i] = maxf(h[i], float(floor_fn.call(r.pts[i])))
+		r.h = h
+	for n: Dictionary in nodes:
+		_fit_node_plane(n, base_height)
+	for r: Dictionary in roads:
+		var h: PackedFloat32Array = r.h
+		var count := h.size()
 		var da: float = float(nodes[r.a].h) - h[0]
 		var db: float = float(nodes[r.b].h) - h[count - 1]
 		for i in count:
 			var u: float = float(r.cum[i]) / maxf(float(r.len), 0.001)
 			h[i] += da * (1.0 - u) + db * u
+		for end in 2:
+			var node: Dictionary = nodes[r.a if end == 0 else r.b]
+			var npos: Vector2 = node.pos
+			var plane: Vector2 = node.plane
+			for i in count:
+				var s: float = float(r.cum[i]) if end == 0 else float(r.len) - float(r.cum[i])
+				if s >= LEVEL_FLAT + LEVEL_RAMP:
+					continue
+				var pt: Vector2 = r.pts[i]
+				var target: float = float(node.h) + plane.x * (pt.x - npos.x) + plane.y * (pt.y - npos.y)
+				h[i] = lerpf(target, h[i], Geo.smoothstep01((s - LEVEL_FLAT) / LEVEL_RAMP))
+		if floor_fn.is_valid():
+			for i in count:
+				h[i] = maxf(h[i], float(floor_fn.call(r.pts[i])))
 		r.h = h
+
+
+# Least-squares plane height = c + tilt.x * dx + tilt.y * dz through the heights of the roads meeting at a node (weight 1) and of the land
+# round it (weight 0.1), pulled gently towards flat where nothing says otherwise. Sets n.h (the height at the centre) and n.plane (the tilt).
+func _fit_node_plane(n: Dictionary, base_height: Callable) -> void:
+	var p: Vector2 = n.pos
+	var pts: Array = []                                       # [dx, dz, h, weight]
+	for e: Dictionary in n.edges:
+		var r: Dictionary = roads[e.road]
+		for s in [4.0, 8.0, 12.0, 16.0, 20.0]:
+			var at: float = s if e.end == 0 else float(r.len) - s
+			if at < 0.0 or at > float(r.len):
+				continue
+			var q := Geo.point_at(r.pts, r.cum, at)
+			var i := Geo.segment_index(r.cum, at)
+			var seg: float = float(r.cum[i + 1]) - float(r.cum[i])
+			var hh := lerpf(float((r.h as PackedFloat32Array)[i]), float((r.h as PackedFloat32Array)[i + 1]), (at - float(r.cum[i])) / seg if seg > 1e-6 else 0.0)
+			pts.append([q.x - p.x, q.y - p.y, hh, 1.0])
+	pts.append([0.0, 0.0, base_height.call(p), 0.5])
+	for ring in [7.0, 14.0]:
+		for k in 8:
+			var d := Vector2.from_angle(k * PI * 0.25) * float(ring)
+			pts.append([d.x, d.y, base_height.call(p + d), 0.1])
+	# normal equations for (c, a, b) with a little ridge on a and b
+	var m := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+	var v := [0.0, 0.0, 0.0]
+	for q: Array in pts:
+		var row := [1.0, float(q[0]), float(q[1])]
+		var w: float = q[3]
+		for i in 3:
+			for j in 3:
+				m[i][j] += w * row[i] * row[j]
+			v[i] += w * row[i] * float(q[2])
+	m[1][1] += 40.0
+	m[2][2] += 40.0
+	var sol := _solve3(m, v)
+	n.h = sol[0]
+	var tilt := Vector2(sol[1], sol[2])
+	if tilt.length() > 0.22:
+		tilt = tilt.normalized() * 0.22
+	n.plane = tilt
+
+
+static func _solve3(m: Array, v: Array) -> Array:
+	# Cramer's rule on a 3x3 system
+	var det := _det3(m)
+	if absf(det) < 1e-9:
+		return [v[0] / maxf(float(m[0][0]), 1e-6), 0.0, 0.0]
+	var out := []
+	for col in 3:
+		var t := [m[0].duplicate(), m[1].duplicate(), m[2].duplicate()]
+		for row in 3:
+			t[row][col] = v[row]
+		out.append(_det3(t) / det)
+	return out
+
+
+static func _det3(m: Array) -> float:
+	return (float(m[0][0]) * (float(m[1][1]) * float(m[2][2]) - float(m[1][2]) * float(m[2][1]))
+		- float(m[0][1]) * (float(m[1][0]) * float(m[2][2]) - float(m[1][2]) * float(m[2][0]))
+		+ float(m[0][2]) * (float(m[1][0]) * float(m[2][1]) - float(m[1][1]) * float(m[2][0])))
 
 
 static func _smooth(h: PackedFloat32Array, window: int) -> PackedFloat32Array:

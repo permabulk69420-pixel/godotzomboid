@@ -49,10 +49,11 @@ OPPOSITE = {"S": "N", "N": "S", "W": "E", "E": "W"}
 
 
 class Building:
-    def __init__(self, key, seed=1):
+    def __init__(self, key, seed=1, cell_scale=1.0):
+        """cell_scale > 1 makes the baked-shading grid of the exterior and interior coarser, for big plain buildings (warehouses ...)."""
         self.key = key
         self.rng = random.Random(seed)
-        self.ext, self.inn, self.glass = Part("exterior"), Part("interior"), Part("glass")
+        self.ext, self.inn, self.glass = Part("exterior", cell_scale), Part("interior", cell_scale), Part("glass")
         self.lod = Part("lod", cell_scale=7.0)
         self.solid, self.walk = Boxes(), Boxes()
         self.ramps = Part("ramps")
@@ -97,7 +98,8 @@ class Building:
             self.main_door_x = at
 
     def facade(self, level, side, **kw):
-        """Override the windows on one outside wall: mode ('grid', 'none', 'storefront'), width, sill, head, gap, margin."""
+        """Override the windows on one outside wall: mode ('grid', 'none', 'storefront'), width, sill, head, gap, margin,
+        only=(from, to) to confine them to a stretch of the wall, piers=[coordinates] to keep them off party walls."""
         self.facade_rules[(level, side)] = kw
 
     # ---- walls -------------------------------------------------------------------------------------------------------------------
@@ -156,7 +158,12 @@ class Building:
         rule.update(self.facade_rules.get((level, side), {}))
         if rule["mode"] == "none":
             return []
+        if "only" in rule:                       # windows only within this stretch of the wall
+            a0, a1 = max(a0, rule["only"][0]), min(a1, rule["only"][1])
+            if a1 - a0 < 0.5:
+                return []
         keep_out = [(d[0] - 0.25, d[1] + 0.25) for d in doors]
+        keep_out += [(p - 0.3, p + 0.3) for p in rule.get("piers", [])]       # party walls and the like: no window across them
         out = []
         if rule["mode"] == "storefront":
             # one big window each side of the door(s), between the piers

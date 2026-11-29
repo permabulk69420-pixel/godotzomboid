@@ -43,7 +43,7 @@ func _init(world_plan: WorldPlan) -> void:
 # Every fixed colour the builder paints with, registered up front (the palette is frozen before worker threads start).
 static func register_palette() -> void:
 	for c in [Color(0.30, 0.31, 0.32), Color(0.9, 0.85, 0.7), Color(0.62, 0.50, 0.38), Color(0.16, 0.30, 0.18), Color(0.55, 0.12, 0.10),
-			Color(0.62, 0.60, 0.56), Color(0.09, 0.11, 0.14), Color(0.42, 0.44, 0.47)]:
+			Color(0.62, 0.60, 0.56), Color(0.09, 0.11, 0.14), Color(0.42, 0.44, 0.47), Color(0.92, 0.92, 0.86)]:
 		TintPalette.index_of(c)
 
 
@@ -472,9 +472,69 @@ func _lot(lot: Dictionary, out: Dictionary, mm: Dictionary) -> void:
 	var rng := _lot_rng(lot)
 	if lot.building != "":
 		_building(lot, out)
-		_yard(lot, out, mm, rng)
+		if _has_lawn_yard(lot):
+			_yard(lot, out, mm, rng)
+		elif lot.get("yard", "lawn") == "paved":
+			_paved_yard(lot, out, mm, rng)
 	else:
 		_empty_lot(lot, out, mm, rng)
+
+
+# Houses have gardens; shops standing on the footpath and buildings with a car park or works yard in front do not.
+func _has_lawn_yard(lot: Dictionary) -> bool:
+	return lot.get("yard", "lawn") == "lawn" and not lot.get("urban", false)
+
+
+# The ground in front of a shop, school or warehouse: asphalt (or gravel, or concrete) from the footpath to the building, with parking
+# bays marked on it if the lot asks for them, and a few weeds along its edges.
+func _paved_yard(lot: Dictionary, out: Dictionary, mm: Dictionary, rng: RandomNumberGenerator) -> void:
+	var quad: PackedVector2Array = lot.quad
+	var h: float = lot.h
+	var out_dir: Vector2 = -(lot.face as Vector2)
+	var axis: Vector2 = lot.axis
+	var front_mid := (quad[0] + quad[1]) * 0.5
+	var hw: float = float(lot.hw) - 0.3
+	var length: float = float(lot.setback) - 0.5
+	if length < 2.0:
+		return
+	var key := String(lot.paving)
+	_flat_rect(out.ground, key, front_mid + out_dir * 0.2, axis, hw, length, out_dir, h + 0.03)
+	if lot.get("bays", false):
+		_parking_bays(out.ground, front_mid + out_dir * 0.2, axis, hw, out_dir, length, h + 0.06)
+	# weeds pushing up along the edges
+	for k in rng.randi_range(6, 14):
+		var u := rng.randf_range(-hw, hw)
+		var v: float = rng.randf_range(0.0, length)
+		if rng.randf() < 0.5:
+			v = rng.randf_range(0.0, 0.6) if rng.randf() < 0.5 else rng.randf_range(length - 0.6, length)
+		var p := front_mid + out_dir * 0.2 + axis * u + out_dir * v
+		_add_grass(mm, Vector3(p.x, h + 0.03, p.y), rng.randf_range(0.5, 0.9), rng.randf() * TAU)
+
+
+# Painted bay lines: one row of bays across the paving beside the building, or two rows with an aisle between them if there is room.
+func _parking_bays(ground: Dictionary, centre: Vector2, axis: Vector2, hw: float, dir: Vector2, length: float, y: float) -> void:
+	var batch := _batch(ground, "painted")
+	var white := TintPalette.index_of(Color(0.92, 0.92, 0.86))
+	var bay_w := 2.7
+	var bay_l := 5.4
+	var rows := []
+	if length >= 17.0:
+		rows = [[0.8, 0.8 + bay_l], [length - 0.8 - bay_l, length - 0.8]]
+	elif length >= 8.0:
+		rows = [[length - 0.8 - bay_l, length - 0.8]]
+	var n := int(floor((2.0 * hw - 1.0) / bay_w))
+	if n < 1:
+		return
+	var u0 := -n * bay_w * 0.5
+	for row: Array in rows:
+		for k in n + 1:
+			var u := u0 + k * bay_w
+			var a := centre + axis * (u - 0.05) + dir * float(row[0])
+			var b := centre + axis * (u + 0.05) + dir * float(row[0])
+			var c := centre + axis * (u + 0.05) + dir * float(row[1])
+			var d := centre + axis * (u - 0.05) + dir * float(row[1])
+			batch.add_quad([Vector3(a.x, y, a.y), Vector3(b.x, y, b.y), Vector3(c.x, y, c.y), Vector3(d.x, y, d.y)], Vector3.UP,
+				[Vector2(0, 0), Vector2(0.1, 0), Vector2(0.1, 1), Vector2(0, 1)], Color.WHITE, white)
 
 
 # The building's low-poly hull for the far-away version of its chunk, painted in plain colours.
@@ -563,7 +623,7 @@ func _building(lot: Dictionary, out: Dictionary) -> void:
 	if not drive.is_empty():
 		var dc: Vector2 = front_pt + xaxis * float(drive.x)
 		_flat_rect(ground, "concrete", dc, xaxis, float(drive.width) * 0.5, float(drive.length), out_dir, h + 0.035)
-	if float(lot.path_len) > 0.5:
+	if float(lot.path_len) > 0.5 and lot.get("yard", "lawn") == "lawn":
 		var door_c: Vector2 = front_pt + xaxis * float(lot.door_x)
 		_flat_rect(ground, "concrete", door_c, xaxis, 0.6, float(lot.path_len), out_dir, h + 0.03)
 	# fences
