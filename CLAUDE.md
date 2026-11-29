@@ -94,10 +94,10 @@ builds the shared materials; `preload_steps()` creates all of them and the world
 Budget Kane gave: roughly 1.3-1.8 M triangles on screen, ~400 draw calls. Measured over ~90 viewpoints spread over every road (including alleys,
 the densest places): camera pass **draw calls median 162, p95 244, max 256**; **triangles median 227k, p95 355k, max 499k** (with shadow passes max
 832k); texture memory 126 MB, video 170 MB. The headset has not been tested with this world.
-- Draw calls are the constraint: merge per chunk per material, one palette shader, far/near split (three draws per far chunk), interiors only within
+- Draw calls are the constraint: merge per chunk per material, one palette shader, far/near split (two draws per far chunk: land+roads+hulls as one mesh, the trees as one MultiMesh), interiors only within
   32 m, woods as one mesh per chunk, props/wires/markings/bays all in one "painted" mesh per chunk.
 - MSAA 8x, occlusion culling, render scale and the lighting set-up are unchanged from before the world was built.
-- Far chunks cost three draws each, so the number of far chunks in view (LOAD_RADIUS 300 m) is the biggest single part of a frame's draw calls.
+- Far chunks cost two draws each, so the number of far chunks in view (LOAD_RADIUS 300 m) is the biggest single part of a frame's draw calls.
 - Main-thread work per frame while streaming is budgeted (`ATTACH_BUDGET_MS`); chunk parts are built on worker threads (`MAX_BUILDS` at once).
 
 ## Design decisions
@@ -126,7 +126,8 @@ the densest places): camera pass **draw calls median 162, p95 244, max 256**; **
 - The world: old suburb grid with alleys, cul-de-sac suburb and estates on the north-west ridge, church hill with graveyard and water tower, downtown
   Main Street (shops, diner, traffic lights, zebra crossings), apartments, the strip (malls, supermarket, parking lots), industry (warehouses, works
   yards, containers), farms (barns, silos, bales, rail fences), the lake with cabins and docks, Mill Creek with bridges, the park (playground,
-  furniture along the promenade), two dirt trails, woods and meadows in between. About 180 buildings, 700 props.
+  furniture along the promenade), two dirt trails, a town hall and fire station downtown, a patchwork of crop fields (vertex colours), woods and meadows
+  in between. About 190 buildings and 720 props. Deep lake water is an invisible wall for the player's body (wade to the knees); the map edge is walled.
 - Player: left stick walks (click it in to sprint until the stick returns to centre), right turns; the body slides along solid things and its height
   follows the walkable layer (steps, porches). VR hands from Kane's Humansandbox repo (`scripts/vr_hands.gd`, `scripts/hand_model.gd`,
   `assets/hands/`): grip curls, trigger pinches, both make a fist. Not testable in flat screenshots; `tests/hands.gd` checks they load.

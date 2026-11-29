@@ -616,8 +616,14 @@ func _lot(lot: Dictionary, out: Dictionary, mm: Dictionary) -> void:
 		_building(lot, out)
 		if _has_lawn_yard(lot):
 			_yard(lot, out, mm, rng)
-		elif lot.get("yard", "lawn") == "paved":
-			_paved_yard(lot, out, mm, rng)
+		else:
+			if lot.get("yard", "lawn") == "paved":
+				_paved_yard(lot, out, mm, rng)
+			# neglected shops and works are overgrown too: ivy up the walls
+			var level: int = lot.get("overgrowth", 0)
+			var entry := BuildingCatalog.get_entry(lot.building)
+			if level > 0 and entry.has("width") and entry.get("storeys", 1) <= 2:
+				_ivy(lot, out, entry, rng, level)
 	else:
 		_empty_lot(lot, out, mm, rng)
 
