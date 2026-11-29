@@ -2,66 +2,133 @@
 
 ## What this is
 A Project Zomboid–style survival game for **Meta Quest 3**, played in VR first person, made in **Godot 4.7** (GL Compatibility
-renderer). Setting: a suburban town some years after an outbreak, overgrown (I Am Legend feel). Quiet, beautiful days; frightening
-nights. Every house should eventually be enterable and lootable.
+renderer). Setting: a town some years after an outbreak, overgrown (I Am Legend feel). Quiet, beautiful days; frightening
+nights. Every building should be enterable wherever practical.
 
 Kane cares a lot about it **looking beautiful on the Quest 3**. Beauty comes from art direction, lighting, fog, colour and
 consistency, not raw polygon counts. A locked frame rate counts as part of looking good.
 
+The world so far is **environment only** (terrain, roads, buildings, vegetation, props). No NPCs, zombies, vehicles, combat,
+inventory or survival systems exist yet; add them on top of this world, don't redesign it.
+
 ## How we work
 - Kane has **no PC**. Pipeline: Claude writes code and assets → push to `main` → GitHub Actions builds the APK
   (`.github/workflows/build-quest.yml`) → it is published on the `quest-latest` release → Kane installs it and reports back.
-  Batch several changes per build and tell Kane exactly what to look at in each one.
-- Claude's workspace has no GPU, so Godot's own lightmap baker can't be used. Instead `tools/make_houses.py` bakes shading with
-  Blender (`pip install bpy`, Cycles on CPU) into **vertex colours** (near AO x sky visibility), which every material multiplies in.
-  Surfaces are gridded (~0.35 m) so the shading has vertices to live on. Check results by rendering previews in Blender
-  (`--preview` writes /tmp/house_<n>.png) and reading the images.
+  Batch several changes per build and tell Kane exactly what to look at in each one. Never claim Quest performance is verified:
+  every number below was measured in Claude's software-rendered workspace, not on the headset.
+- Claude's workspace has no GPU, so Godot's own lightmap baker can't be used. Instead the Blender scripts (`pip install bpy`, Cycles on
+  CPU) bake shading into **vertex colours** (near AO x sky visibility), which every material multiplies in. Surfaces are gridded
+  (~0.35 m) so the shading has vertices to live on (big plain buildings use a coarser grid, see `cell_scale`). Check results by rendering
+  previews in Blender (`--preview` writes /tmp/*.png) and reading the images.
 - **Claude can run Godot in its own workspace.** Install: download
   `https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip`, unzip to
-  `/usr/local/bin/godot`, then `godot --headless --import`. Run tests locally before pushing. Run the game and take screenshots with
+  `/usr/local/bin/godot`, then `godot --headless --import`. Run the tests before pushing. Run the game and take screenshots with
   software OpenGL (Mesa + Xvfb are installed):
-  `xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 -s res://tools/screenshots.gd` → `shots/*.png`
-  (gitignored). Look at the pictures before saying something looks right. CI still builds the APK; check it with
-  `gh run list` / `gh run view --log-failed`.
+  `xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 -s res://tools/screenshots.gd -- --only=name,name --size=960x540 --msaa=0`
+  → `shots/*.png` (gitignored; viewpoints are listed in `_plan_shots()`, add one to look at something new). Look at the pictures before
+  saying something looks right. Software rendering is slow (minutes per batch): use small sizes and `--msaa=0`.
+- Tools (all run from the project folder): `tools/plan_map.gd` (headless; top-down map of the plan → `shots/plan_map.png`, `--crop` and
+  `--scale`), `tools/measure_world.gd` (draw calls, triangles, memory and main-thread step times from ~70 viewpoints, plus what the worst
+  ones are made of; takes 20-40 minutes), `tools/road_lab.gd` (junction experiments).
 - If something can't be done, stop and tell Kane. Don't quietly switch to a different approach.
 - Scenes are built in code (like Kane's other Quest projects); `scenes/main.tscn` only holds `scripts/main.gd`.
-- Logic tests live in `tests/*.gd` and run in CI before the export (`godot --headless -s res://tests/<name>.gd`, exit code 1 on failure).
-- No README files.
+- Logic tests live in `tests/*.gd` and run in CI before the export (`godot --headless -s res://tests/<name>.gd`, exit code 1 on failure;
+  CI also runs the main scene headless for 300 frames and fails on any SCRIPT ERROR). `world_plan` (reproducibility, roads connected and
+  clear of each other, buildings inside their lots and level, props), `world_chunks` (builds a chunk of every kind of place, far and near;
+  geometry budgets, collision, reproducibility, no seams in the ground), `world_stream` (runs the streaming world, jumps around the map,
+  rays down and sideways must hit ground, floors and walls), `hands`. They take about 2 minutes together.
+- Keep notes and scratch files out of the repo. No README files.
 
-## Design decisions so far
-- **Town generation:** seed → plain data (`layout()`) → meshes (`build()`). Hand edits will go in a separate override layer on top of the
-  generated data, so regenerating never loses them.
-- **Modular kits**, not unique whole houses: matching pieces with consistent scale, texel density and materials.
-  AI-made or unique models only for landmarks.
-- **Props by rules** (bins at driveways, lamps along footpaths, room-based loot later).
-- **Streaming in chunks** from the start once the town grows past one street; repeated props via MultiMesh, shared materials.
-- **Open question: day/night vs baked lighting.** Options: real-time sun + baked AO only; blend a few baked lighting states;
-  or fixed time per area or session. Test before committing.
-- **Overgrowth is expensive** (alpha overdraw on Quest): use mostly mesh foliage and vines, and grass cards only where the player looks.
+## The world
+**1280 x 1280 m (+-640), seed-generated, streamed in 64 m chunks.** Everything is built from a seed: `WorldPlan.generate(seed)` makes plain
+data (terrain, roads, lots, props); `ChunkBuilder.build(chunk, part)` turns the plan into one chunk's meshes and shapes; `World` streams
+chunks around the player. Hand edits will go in a separate override layer on top of the generated data, so regenerating never loses them.
 
-## Assets
-- **Materials:** `tools/fetch_materials.py` downloads CC0 Poly Haven materials (2K: albedo, normal, packed AO/rough/metal) into
-  `assets/materials/<name>/` with real-world sizes in `materials.json`. `scripts/materials.gd` builds shared Godot materials from them.
-  All meshes use **UVs in metres**, so a material's tile size alone sets its scale. 2K for things seen up close, 1K for small/far.
-- **Houses:** `tools/make_houses.py` generates 8 single-storey, fully enterable house variants (living, hall, kitchen, 2 bedrooms,
-  bath, furniture blocks, optional garage/porch, side- or front-gabled, mirrored) as `assets/houses/house_<n>.glb` +
-  `houses.json`. Objects: exterior, interior (hidden beyond ~32 m), glass, collision_solid (layer 1), collision_walk (layer 2).
-  The street picks a variant per lot and dresses it (siding/brick/stucco, colours) via `Materials.for_house_surface()`.
-- **Foliage:** `tools/make_foliage_textures.py` cuts real leaves out of Poly Haven's shrub_03 (CC0) and stamps them into
-  `assets/foliage/leaf_cluster.png`, `ivy.png`, plus drawn `grass.png`. `tools/make_trees.py` grows trees/bushes in Blender
-  (street_a/b, shade_a/b, dead_a, bush_a/b; bark tubes + leaf-clump cards with crown-shaped normals, ~130-3000 tris each) into
-  `assets/trees/trees.glb` + `trees.json`. Poly Haven's own tree models are millions of polys: not usable on Quest.
-  Street places trees (verges, front/back yards), bushes, ivy patches (per-lot overgrowth level 0/1/2) and grass patches/kerb weeds,
-  each kind as one MultiMesh. Foliage material: alpha scissor + alpha-to-coverage, double-sided.
-- **Fog** fades to zero when the player stands on a house floor (group `house_floor`); it hazed interiors.
-- Look: generic American suburb (GTA-like): siding, brick, stucco, shingle roofs, garages to the street, open lawns.
+Code (`scripts/world/`):
+- `geo`, `road_profiles`, `road_net` — curved roads from profiles (centre line + six-point cross-section: carriageway, kerb, verge, footpath),
+  junction polygons with fillets, cul-de-sac turning circles, bridge clearance. A junction is one **plane** fitted to the roads that meet
+  there; roads lie in it near the junction. Node/road graph with `split_road`, `node_at_or_split`.
+- `terrain` — analytic `height(x, z)`: base (blobs, tilt, noise) → lot pads → road stamps (the nearest only) → creek channel last. Spatial grid
+  of stamps. The ground under roads is cut level with the surface (BED 0.1 m below), under junctions it follows the plane exactly.
+- `occ_grid` — 2 m occupancy (road, building, lot, water, paved, clear) used while planning and while placing trees and props.
+- `districts` — the hand-authored layout: macro terrain (ridge, church hill, lake basin, east rise), lake and Mill Creek, arterials, the old
+  suburb grid with alleys, collectors, cul-de-sacs (checked for room), downtown Main Street, apartments, the strip, industry, farm lanes,
+  park promenade, two dirt trails, and the **zones** (building types, lot sizes, setbacks, yard kind per kind of place) plus **landmarks**
+  (school, petrol station placed first; the church at the end of Hill Road). `COVER_RECTS` says what grows where (woods, conifers, meadow).
+- `lot_placer` — walks along a road (or round a cul-de-sac) placing lots: picks a building, a lot as wide as it needs, sets it back,
+  checks it fits (clear of roads, other lots, water, steep ground; footprint inside its own quad), claims the ground. `level_buildings`
+  gives every building a foundation pad last.
+- `prop_placer` — everything small by rule (hydrants, stop signs and traffic lights, utility poles with wires, mailboxes, benches, dumpsters,
+  works-yard clutter, school playground, graveyard, silos, docks, water towers, park furniture) into `plan.props`/`plan.wires`.
+- `chunk_builder` — merges everything of one chunk per material (one mesh = one draw call). **Far part** (every chunk to 300 m): plain-coloured
+  ground+roads+water, building LOD hulls, tree stand-ins (one MultiMesh, cone or ball by majority), landmarks. **Near part** (to 108 m):
+  textured ground, merged building exteriors, interiors (own nodes, visible within 32 m), woods merged into one foliage mesh, props, wires,
+  road markings, parking bays, collision (heightmap + road trimesh + merged solids), occluders. Built on worker threads from plain data;
+  the main thread only creates nodes, a few ms per frame (`World` attach steps).
+- `world` — streaming, tiers, attach budget, warm-up of every material before play, edge walls, `is_area_loaded` for tools.
+- `building_catalog`, `building_kit`, `tree_kit`, `prop_kit`, `veg_kit` — read the Blender models into plain arrays (main thread, at start-up).
+- `styles`, `palette`, `mesh_batch` — paint colours (a 256-entry palette; a vertex carries an index in UV2.x), the batch everything merges into.
+
+Shaders: `tinted` (every textured/painted surface: palette tint x vertex colour, tangent-free normal mapping), `ground` (lawn blended into
+forest floor by vertex alpha: woods, slopes, shores), `foliage` (alpha scissor + alpha-to-coverage), `water` (opaque, rippled normals).
+
+### Buildings (Blender, enterable, one GLB each)
+- `tools/make_houses.py`: 8 single-storey ranch variants (the kit: walls, roofs, windows, baking). `tools/bkit.py` is the room-based engine on top
+  of it (rooms, partitions with doorways, windows by rule, stairs, roofs, furniture blocks, collision, occluders, LOD hull);
+  `tools/make_buildings.py` holds the blueprints: two-storey house, bungalows (hip, front gable), apartments (3-4 storeys), shops with flats,
+  diner, strip malls, supermarket, warehouses (roll-up doors), church (tower and spire), schools (gym), barns, cabins, petrol station with canopy.
+  Run `python3 tools/make_buildings.py [--only key,key] [--preview]`; it writes `assets/buildings/<key>.glb` and `buildings.json` (footprint, door,
+  walls and roof textures, optional paint list `tint`). To add a building: write a blueprint, run it, put its key in a zone in `districts.gd`.
+- Each GLB has exterior, interior, glass, lod, collision_solid (layer 1), collision_walk (layer 2). Windows count as solid; doorways are open.
+- Props: `tools/make_props.py` → `assets/props/props.glb` + `props.json` (37 small models built from boxes and prisms, painted by name:
+  `p_wood`, `p_metal`... and `p_main` chosen per instance). To add one: a function in make_props.py, a rule in `prop_placer.gd`.
+- Trees: `tools/make_trees.py` grows trees in Blender (street trees, oak, birch, pines, spruce, dead tree, bushes, ferns; bark tubes + leaf-clump
+  cards with crown-shaped normals, 100-3000 tris) into `assets/trees/`. Woods are merged static geometry per chunk, street/yard trees MultiMeshes.
+
+### Materials
+`tools/fetch_materials.py` downloads CC0 Poly Haven materials (albedo, normal, packed AO/rough/metal) into `assets/materials/<name>/` with real-world
+sizes and average colours in `materials.json`. All meshes use **UVs in metres**, so a material's tile size alone sets its scale. `scripts/materials.gd`
+builds the shared materials; `preload_steps()` creates all of them and the world draws each once before play (no shader hitches in play).
+
+## Performance (measured in the workspace's software renderer: counts are real, frame times are not)
+Budget Kane gave: roughly 1.3-1.8 M triangles on screen, ~400 draw calls. Measured over ~90 viewpoints spread over every road (including alleys,
+the densest places): camera pass **draw calls median 162, p95 244, max 256**; **triangles median 227k, p95 355k, max 499k** (with shadow passes max
+832k); texture memory 126 MB, video 170 MB. The headset has not been tested with this world.
+- Draw calls are the constraint: merge per chunk per material, one palette shader, far/near split (three draws per far chunk), interiors only within
+  32 m, woods as one mesh per chunk, props/wires/markings/bays all in one "painted" mesh per chunk.
+- MSAA 8x, occlusion culling, render scale and the lighting set-up are unchanged from before the world was built.
+- Far chunks cost three draws each, so the number of far chunks in view (LOAD_RADIUS 300 m) is the biggest single part of a frame's draw calls.
+- Main-thread work per frame while streaming is budgeted (`ATTACH_BUDGET_MS`); chunk parts are built on worker threads (`MAX_BUILDS` at once).
+
+## Design decisions
+- **Modular kits**, not unique whole houses: matching pieces with consistent scale, texel density and materials. Unique models only for landmarks.
+- **Props by rules**; **streaming in chunks**; **shared materials**; **overgrowth is expensive** (alpha overdraw on Quest): mostly mesh foliage and
+  vines, grass cards only near the player (near chunks only), no transparency elsewhere.
+- Roads are data with profiles, so a new kind of road is one entry in `road_profiles.gd`. Lots follow curved roads and fan round cul-de-sacs.
+- **Open question: day/night vs baked lighting.** Options: real-time sun + baked AO only; blend a few baked lighting states; or fixed time per
+  area or session. Test before committing.
+- **Fog** fades to zero when the player stands on a house floor (group `house_floor`); it hazed interiors. The sky's ground colour matches the fog so
+  the land fades into haze past the last far chunk. Invisible walls close the map edge.
+
+## Pitfalls we hit (so we don't again)
+- Packed arrays pulled out of a Dictionary/Array via `as` are **copies**: build with Arrays, or read-modify-write.
+- `array * transform` is the INVERSE; use `transform * array`. Godot's normal of triangle (a, b, c) is (c - a) x (b - a).
+- GDScript here treats Variant type inference as an error: write explicit types (`var x: float = d.y`, `for v: float in [...]`).
+- Worker threads must not call RenderingServer functions that return values: load kits (GLB reads) on the main thread first. Any WorkerThreadPool
+  task must be waited for (and `World._exit_tree` does) or quitting hangs.
+- The terrain applies only the nearest road stamp: roads that come near each other (a turning circle next to an arterial) produce banks; the
+  `world_plan` test checks road clearance.
+- The occupancy grid is 2 m: start free-run probes >= 2.5 m out. LOD hulls must be baked separately from the exterior (coplanar = black AO).
+- Specular on the plain far-tree material made backlit stand-ins glare white: `far_tree` has no specular.
+- Paint/markings 3 cm over the asphalt: a smaller step z-fights at 100 m.
 
 ## Current state
-- `scripts/street.gd`: one 150 m street, textured road/kerbs/verges/footpaths/lawns (merged into one mesh per material),
-  ~12+ generated houses with driveways, door paths, fences, bins, street lamps. Golden-hour sky, sun and fog in `scripts/main.gd`.
-- Player: left stick walks (click it in to sprint until the stick returns to centre), right turns; the body slides along solid things
-  and its height follows the walkable layer (steps, porches). VR hands from Kane's Humansandbox repo (`scripts/vr_hands.gd`,
-  `scripts/hand_model.gd`, `assets/hands/`): grip curls, trigger pinches, both make a fist. Not testable in flat screenshots;
-  `tests/hands.gd` checks they load.
-- Next: tune look and performance from Kane's feedback (foliage overdraw is the risk); more house detail and variety;
-  two-storey variants with stairs; day/night decision.
+- The world: old suburb grid with alleys, cul-de-sac suburb and estates on the north-west ridge, church hill with graveyard and water tower, downtown
+  Main Street (shops, diner, traffic lights, zebra crossings), apartments, the strip (malls, supermarket, parking lots), industry (warehouses, works
+  yards, containers), farms (barns, silos, bales, rail fences), the lake with cabins and docks, Mill Creek with bridges, the park (playground,
+  furniture along the promenade), two dirt trails, woods and meadows in between. About 180 buildings, 700 props.
+- Player: left stick walks (click it in to sprint until the stick returns to centre), right turns; the body slides along solid things and its height
+  follows the walkable layer (steps, porches). VR hands from Kane's Humansandbox repo (`scripts/vr_hands.gd`, `scripts/hand_model.gd`,
+  `assets/hands/`): grip curls, trigger pinches, both make a fist. Not testable in flat screenshots; `tests/hands.gd` checks they load.
+- Not done: road/terrain far beyond 300 m, loot, NPCs/zombies, vehicles, day/night, street name text, crops, a pond, more blueprint variety
+  (more shop fronts, a town hall, a fire station), second storey for the bungalows.

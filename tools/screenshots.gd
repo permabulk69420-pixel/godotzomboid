@@ -105,6 +105,23 @@ func _add_at_prop(name: String, kind: String, nth: int, dist: float, lift: float
 		count += 1
 
 
+# A view from just inside the front door of the nth building of a kind, looking into it, and one from outside.
+func _add_building(name: String, key: String, nth: int, inside: Vector3, look: Vector3, outside: Vector3 = Vector3.ZERO, look_out: Vector3 = Vector3.ZERO) -> void:
+	var count := 0
+	for l: Dictionary in world.plan.lots:
+		if l.building != key:
+			continue
+		if count == nth:
+			var o: Vector2 = l.origin
+			var t := Transform3D(Basis(Vector3.UP, float(l.yaw)), Vector3(o.x, float(l.h), o.y))
+			var dx: float = l.door_x
+			_add(name + "_in", t * (inside + Vector3(dx, 0.0, 0.0)), t * (look + Vector3(dx, 0.0, 0.0)))
+			if outside != Vector3.ZERO:
+				_add(name + "_out", t * (outside + Vector3(dx, 0.0, 0.0)), t * (look_out + Vector3(dx, 0.0, 0.0)))
+			return
+		count += 1
+
+
 func _plan_shots() -> void:
 	var plan := world.plan
 	_add("street_start", _eye(-70, 1.5), _eye(-40, 1.5, 1.4))
@@ -148,6 +165,18 @@ func _plan_shots() -> void:
 	_add("far_vista_south", _eye(-60, 160, 8.0), _eye(-60, 400, 4.0))
 	_add("industrial", _eye(340, 280), _eye(340, 420, 1.5))
 	_add("aerial_world", Vector3(40, 380, 320), Vector3(40, 0, -60))
+	# buildings: from inside the door, and from the street
+	_add_building("b_diner", "diner_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(3.0, 1.2, -7.0), Vector3(-3.0, 1.65, 12.0), Vector3(0.0, 2.0, -2.0))
+	_add_building("b_shop", "shop_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.2, -9.0), Vector3(-6.0, 1.65, 14.0), Vector3(0.0, 2.5, -2.0))
+	_add_building("b_school", "school_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -8.0), Vector3(-8.0, 1.65, 24.0), Vector3(0.0, 2.0, -2.0))
+	_add_building("b_market", "supermarket_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -12.0), Vector3(-10.0, 1.65, 30.0), Vector3(0.0, 2.5, -2.0))
+	_add_building("b_church", "church_a", 0, Vector3(0.0, 1.65, -1.0), Vector3(0.0, 2.0, -14.0), Vector3(-6.0, 1.65, 16.0), Vector3(0.0, 8.0, -4.0))
+	_add_building("b_warehouse", "warehouse_a", 0, Vector3(-9.0, 1.65, -1.2), Vector3(-5.0, 1.6, -12.0), Vector3(-10.0, 1.65, 24.0), Vector3(-5.0, 2.5, -2.0))
+	_add_building("b_apartment", "apartment_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -8.0), Vector3(-10.0, 1.65, 20.0), Vector3(0.0, 6.0, -2.0))
+	_add_building("b_barn", "barn_a", 0, Vector3(0.0, 1.65, -1.5), Vector3(0.0, 1.6, -14.0), Vector3(-8.0, 1.65, 20.0), Vector3(0.0, 3.0, -2.0))
+	_add_building("b_cabin", "cabin_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.2, -5.0), Vector3(-5.0, 1.65, 12.0), Vector3(0.0, 2.0, -2.0))
+	_add_building("b_bungalow", "bungalow_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -7.0), Vector3(-6.0, 1.65, 14.0), Vector3(0.0, 2.0, -2.0))
+	_add_building("b_petrol", "petrol_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -5.0), Vector3(-8.0, 1.65, 22.0), Vector3(2.0, 2.0, -6.0))
 	# props
 	_add_at_prop("prop_stop", "stop_sign", 5, 9.0, 1.7, 2.0)
 	_add_at_prop("prop_light", "traffic_light", 1, 12.0, 1.7, 3.0)

@@ -137,6 +137,10 @@ func _check_collision(at: Vector2) -> void:
 
 
 func _finish() -> bool:
+	var steps := []
+	for kind: String in world.step_ms_max:
+		steps.append("%s %.1f" % [kind, world.step_ms_max[kind]])
+	print("world_stream: slowest main-thread step of each kind (ms, this machine): ", ", ".join(steps))
 	print("world_stream: at most %d chunks resident at once; slowest attach step %.1f ms (this machine), %d far and %d near parts built" % [max_chunks,
 		world.stats.attach_ms_max, world.stats.far_built, world.stats.near_built])
 	if failures == 0:

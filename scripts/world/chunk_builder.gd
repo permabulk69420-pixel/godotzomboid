@@ -60,7 +60,9 @@ func _items(c: Vector2i) -> Dictionary:
 
 func _build_far(c: Vector2i) -> Dictionary:
 	var t0 := Time.get_ticks_usec()
-	var out := {"c": c, "part": PART_FAR, "far_ground": MeshBatch.new(), "far_arch": MeshBatch.new(), "far_trees": PackedFloat32Array(), "far_tree_count": 0, "stats": {}}
+	# the land and the building hulls share one mesh (and one draw call): both are plain painted colours
+	var far_batch := MeshBatch.new()
+	var out := {"c": c, "part": PART_FAR, "far_ground": far_batch, "far_arch": far_batch, "far_trees": PackedFloat32Array(), "far_tree_count": 0, "stats": {}}
 	var items := _items(c)
 	var mm := {"__far__": [], "__far_cone__": []}
 	_terrain(c, out, true)
@@ -88,13 +90,11 @@ func _build_far(c: Vector2i) -> Dictionary:
 	far_list.append_array(cone_list)
 	out.far_trees = _pack_transforms(far_list)
 	out.far_tree_count = far_list.size()
-	var tris := (out.far_ground as MeshBatch).triangle_count() + (out.far_arch as MeshBatch).triangle_count() + far_list.size() * 44
+	var tris := far_batch.triangle_count() + far_list.size() * 44
 	# the meshes are made here, on the worker, so the main thread only has to hang them on nodes
 	out["meshes"] = []
-	for key in ["far_ground", "far_arch"]:
-		var batch: MeshBatch = out[key]
-		if not batch.is_empty():
-			out.meshes.append({"key": key, "mesh": _make_mesh(batch)})
+	if not far_batch.is_empty():
+		out.meshes.append({"key": "far_ground", "mesh": _make_mesh(far_batch)})
 	if far_list.size() > 0:
 		var far_mm := MultiMesh.new()
 		far_mm.transform_format = MultiMesh.TRANSFORM_3D

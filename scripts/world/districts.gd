@@ -383,9 +383,33 @@ static func _park_paths(plan: WorldPlan) -> void:
 	var bs: Vector2 = net.nodes[bottom].pos
 	net.add_road("path", PackedVector2Array([ts, ts + Vector2(8, 25), Vector2(176, -75), Vector2(196, -20), Vector2(204, 40), Vector2(196, 100), Vector2(178, 150), bs + Vector2(0, -25), bs]),
 		top, bottom, {"name": "Promenade", "zone": "park"})
-	# two loops branching off it
-	for spec in [[-10.0, -85.0, 60.0], [150.0, 60.0, -20.0]]:
-		pass
+	# dirt tracks through the woods: along the creek's south bank from Mill Road out to the farms, and from Ridge Road up towards the lake
+	if not plan.creek.is_empty():
+		# the Creek Trail keeps 28 m off the creek, on its north-western side, from Mill Road out towards the farms
+		var cpts: PackedVector2Array = plan.creek.pts
+		var ctrl := PackedVector2Array()
+		var k := 0
+		while k < cpts.size():
+			if cpts[k].y > 228.0 and cpts[k].y < 500.0:
+				var tangent := (cpts[mini(k + 2, cpts.size() - 1)] - cpts[maxi(k - 2, 0)]).normalized()
+				var nrm := Geo.left_of(tangent)
+				if nrm.dot(Vector2(-1, -1)) < 0.0:
+					nrm = -nrm
+				ctrl.append(cpts[k] + nrm * 28.0)
+				k += 14
+			else:
+				k += 1
+		if ctrl.size() >= 4:
+			var mill := net.node_at_or_split(Vector2(ctrl[0].x, MILL_Z), 14.0)
+			if mill >= 0:
+				var mp: Vector2 = net.nodes[mill].pos
+				ctrl.insert(0, mp)
+				net.add_road("track", ctrl, mill, -1, {"name": "Creek Trail", "zone": "trail", "end_style_b": "cap"})
+	var ridge := net.node_at_or_split(Vector2(205, -166), 14.0)
+	if ridge >= 0:
+		var rp: Vector2 = net.nodes[ridge].pos
+		net.add_road("track", PackedVector2Array([rp, rp + Vector2(10, -30), Vector2(225, -215), Vector2(255, -260), Vector2(285, -300)]),
+			ridge, -1, {"name": "Lake Trail", "zone": "trail", "end_style_b": "cap"})
 
 
 # ---- lots -----------------------------------------------------------------------------------------------------------------------------------
