@@ -240,8 +240,8 @@ static func _skeleton(plan: WorldPlan) -> void:
 		{"name": "Church Street", "zone": "downtown"})
 	var school_n := net.node_at_or_split(Vector2(385, RIDGE_Z - 5), 14.0)
 	var sn: Vector2 = net.nodes[school_n].pos
-	var school_s := net.add_node(Vector2(385, 68))
-	net.add_road("local", PackedVector2Array([sn, sn + Vector2(0, 30), Vector2(383, -80), Vector2(385, 0), Vector2(385, 40), Vector2(385, 68)]), school_n, school_s,
+	var school_s := net.add_node(Vector2(385, 70))                      # on Linden Avenue's line: the two meet here
+	net.add_road("local", PackedVector2Array([sn, sn + Vector2(0, 30), Vector2(383, -80), Vector2(385, 0), Vector2(385, 40), Vector2(385, 70)]), school_n, school_s,
 		{"name": "School Street", "zone": "downtown"})
 	# Main Street: from the Maple Street / Park Avenue crossing, over the creek, to East Road
 	var park_node := net.find_node(Vector2(120, 0), 8.0)
@@ -253,7 +253,9 @@ static func _skeleton(plan: WorldPlan) -> void:
 	_link(net, rng, "main", m2, m3, 1.0, "Main Street", "downtown")
 	# Linden Avenue: along the apartments to East Road
 	var l_end := net.node_at_or_split(Vector2(452, 70), 14.0)
-	_link(net, rng, "collector", church_s, l_end, 3.0, "Linden Avenue", "apartments")
+	_link(net, rng, "collector", church_s, school_s, 3.0, "Linden Avenue", "apartments")
+	_link(net, rng, "collector", school_s, l_end, 3.0, "Linden Avenue", "apartments")
+
 	# Birch Drive: Ridge Road to the cul-de-sac suburb, and Summit Road up the ridge to the estates
 	var birch := net.node_at_or_split(Vector2(-330, RIDGE_Z), 14.0)
 	var bp: Vector2 = net.nodes[birch].pos
@@ -265,7 +267,31 @@ static func _skeleton(plan: WorldPlan) -> void:
 	# Shore Road: north from Ridge Road to the cabins on the lake's east shore
 	var shore := net.node_at_or_split(Vector2(452, RIDGE_Z - 8), 14.0)
 	var sp: Vector2 = net.nodes[shore].pos
-	net.add_road("local", PackedVector2Array([sp, sp + Vector2(5, -30), Vector2(472, -250), Vector2(486, -320), Vector2(470, -385)]), shore, -1, {"name": "Shore Road", "zone": "lake"})
+	var shore_ctrl := _stop_short_of_water(plan, PackedVector2Array([sp, sp + Vector2(5, -30), Vector2(472, -250), Vector2(486, -320), Vector2(470, -385)]), 30.0)
+	net.add_road("local", shore_ctrl, shore, -1, {"name": "Shore Road", "zone": "lake"})
+
+
+# The control points of a road cut where the ground first drops to within 2 m of the lake's surface, and `margin` metres before that (room for a
+# turning circle), so that a road to the shore ends on dry land.
+static func _stop_short_of_water(plan: WorldPlan, ctrl: PackedVector2Array, margin: float) -> PackedVector2Array:
+	if plan.lake.is_empty():
+		return ctrl
+	var t := plan.terrain
+	var pts := Geo.resample(Geo.spline(ctrl, 10), 4.0)
+	var level: float = plan.lake.level
+	var cut := pts.size()
+	for i in pts.size():
+		if t.base_height(pts[i].x, pts[i].y) < level + 2.2:
+			cut = i
+			break
+	if cut >= pts.size():
+		return ctrl
+	var keep := maxi(4, cut - int(margin / 4.0))
+	var out := PackedVector2Array()
+	for i in range(0, keep, 6):
+		out.append(pts[i])
+	out.append(pts[keep - 1])
+	return out
 
 
 # Cul-de-sacs off Birch Drive, alternating sides.
@@ -328,13 +354,8 @@ static func _east_side(plan: WorldPlan) -> void:
 	var net := plan.net
 	var rng := plan.rng
 	# an apartments court off Linden Avenue, going north, and a cul-de-sac south
-	var linden: Dictionary = {}
-	for r: Dictionary in net.roads:
-		if r.name == "Linden Avenue":
-			linden = r
-	if not linden.is_empty():
-		var p := Geo.point_at(linden.pts, linden.cum, linden.len * 0.27)             # midway between Church Street and School Street
-		var node := net.node_at_or_split(p, 8.0)
+	var node := net.node_at_or_split(Vector2(340, 70), 12.0)           # midway between Church Street and School Street on Linden Avenue
+	if node >= 0:
 		var np: Vector2 = net.nodes[node].pos
 		net.add_road("local", PackedVector2Array([np, np + Vector2(0, 20), np + Vector2(3, 50), np + Vector2(0, 80)]), node, -1, {"name": "Court", "zone": "apartments"})
 		net.add_road("local", PackedVector2Array([np, np + Vector2(0, -14), np + Vector2(-2, -28), np + Vector2(0, -42)]), node, -1, {"name": "Court", "zone": "apartments"})

@@ -217,7 +217,18 @@ func stamp_water() -> void:
 			terrain.add_segment(pts[k], pts[k + 1], creek.level[k] - 0.9, creek.level[k + 1] - 0.9, 1.5, 5.0, WorldTerrain.K_CHANNEL)
 			occ.stamp_capsule(pts[k], pts[k + 1], float(creek.half) + 3.0, OccGrid.WATER)
 	if not lake.is_empty():
-		occ.stamp_disc(lake.c, float(lake.r) * 0.62, OccGrid.WATER)
+		# everything that is under the lake, and a strip of shore: the lake's footprint is a basin, not a disc
+		var c: Vector2 = lake.c
+		var reach := float(lake.r) + 14.0
+		var level: float = lake.level
+		for iz in range(int(floor((c.y - reach + occ.half) / OccGrid.CELL)), int(floor((c.y + reach + occ.half) / OccGrid.CELL)) + 1):
+			for ix in range(int(floor((c.x - reach + occ.half) / OccGrid.CELL)), int(floor((c.x + reach + occ.half) / OccGrid.CELL)) + 1):
+				if ix < 0 or iz < 0 or ix >= occ.n or iz >= occ.n:
+					continue
+				var x := (ix + 0.5) * OccGrid.CELL - occ.half
+				var z := (iz + 0.5) * OccGrid.CELL - occ.half
+				if Vector2(x, z).distance_to(c) <= reach and terrain.base_height(x, z) < level + 0.9:
+					occ.data[iz * occ.n + ix] |= OccGrid.WATER
 
 
 static func chunk_of(p: Vector2) -> Vector2i:

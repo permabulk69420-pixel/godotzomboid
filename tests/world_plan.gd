@@ -104,6 +104,14 @@ func _check_roads(plan: WorldPlan) -> void:
 			var want: float = h[k] - WorldPlan.BED
 			if absf(plan.terrain.height(pos[k].x, pos[k].y) - want) > 0.15:
 				off_ground += 1
+	if not plan.lake.is_empty():
+		var wet_sections := 0
+		for r2: Dictionary in net.roads:
+			var rp: PackedVector2Array = r2.sec_pos
+			for k in rp.size():
+				if rp[k].distance_to(plan.lake.c) < float(plan.lake.r) and r2.sec_h[k] < float(plan.lake.level) + 0.1:
+					wet_sections += 1
+		check(wet_sections == 0, "no road runs under the lake (%d sections do)" % wet_sections)
 	print("world_plan: steepest road grade %.1f%% (%s)" % [worst_grade * 100.0, worst_name])
 	check(worst_grade < 0.18, "no road is steeper than 18%% (worst %.1f%%: %s)" % [worst_grade * 100.0, worst_name])
 	check(off_ground <= checked / 50, "the ground follows the roads (%d of %d samples off by more than 15 cm)" % [off_ground, checked])
@@ -241,6 +249,13 @@ func _check_lots(plan: WorldPlan) -> void:
 	check(bad_bounds == 0, "every building is inside the world (%d corners outside)" % bad_bounds)
 	check(bad_road == 0, "no building stands on a road (%d corners on one)" % bad_road)
 	check(bad_water == 0, "no building stands in water (%d corners)" % bad_water)
+	if not plan.lake.is_empty():
+		var under := 0
+		for l2: Dictionary in built:
+			var fc: Vector2 = l2.footprint.centre
+			if fc.distance_to(plan.lake.c) < float(plan.lake.r) and plan.terrain.height(fc.x, fc.y) < float(plan.lake.level) + 0.2:
+				under += 1
+		check(under == 0, "no building is under the lake (%d are)" % under)
 	check(bad_level == 0, "every building stands on level ground (%d do not)" % bad_level)
 	check(overlaps == 0, "no two buildings overlap (%d pairs do)" % overlaps)
 
@@ -291,6 +306,13 @@ func _check_props(plan: WorldPlan) -> void:
 	check(out_of_bounds == 0, "every prop is inside the world (%d are not)" % out_of_bounds)
 	check(in_building <= plan.props.size() / 50, "props stay off building footprints (%d of %d do not)" % [in_building, plan.props.size()])
 	check(floating == 0, "props stand on the ground (%d float or sink)" % floating)
+	var wet := 0
+	if not plan.lake.is_empty():
+		for pr2: Dictionary in plan.props:
+			var q: Vector3 = pr2.p
+			if pr2.k not in ["dock", "boat"] and Vector2(q.x, q.z).distance_to(plan.lake.c) < float(plan.lake.r) and plan.terrain.height(q.x, q.z) < float(plan.lake.level) + 0.1:
+				wet += 1
+	check(wet == 0, "no prop stands in the lake (%d do)" % wet)
 	for kind in ["hydrant", "utility_pole", "stop_sign", "mailbox", "traffic_light", "bench", "dumpster", "container", "tombstone_a", "silo", "water_tower"]:
 		check(counts.has(kind), "the world has '%s' props" % kind)
 	for w: Dictionary in plan.wires:

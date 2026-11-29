@@ -81,6 +81,14 @@ func _ray(from: Vector3, to: Vector3, mask: int) -> Dictionary:
 	return root.get_world_3d().direct_space_state.intersect_ray(q)
 
 
+# Is a building within about 2.5 m of this point (its floors may stick out a little past what the 2 m occupancy grid marks)?
+func _near_building(plan: WorldPlan, p: Vector2) -> bool:
+	for d: Vector2 in [Vector2.ZERO, Vector2(2.5, 0), Vector2(-2.5, 0), Vector2(0, 2.5), Vector2(0, -2.5), Vector2(1.8, 1.8), Vector2(-1.8, -1.8), Vector2(1.8, -1.8), Vector2(-1.8, 1.8)]:
+		if plan.occ.has(p.x + d.x, p.y + d.y, OccGrid.BUILDING):
+			return true
+	return false
+
+
 # Around `at`: rays down must find ground, and rays at the sides of nearby buildings must find walls.
 func _check_collision(at: Vector2) -> void:
 	var plan := world.plan
@@ -92,7 +100,7 @@ func _check_collision(at: Vector2) -> void:
 	for i in samples:
 		var p := at + Vector2(rng.randf_range(-45.0, 45.0), rng.randf_range(-45.0, 45.0))
 		var hit := _ray(Vector3(p.x, 120.0, p.y), Vector3(p.x, -60.0, p.y), WALK_LAYER)
-		if plan.occ.has(p.x, p.y, OccGrid.BUILDING) or plan.creek_distance(p) < float(plan.creek.half) + 6.0:
+		if _near_building(plan, p) or plan.creek_distance(p) < float(plan.creek.half) + 6.0:
 			continue                                    # over a building the first thing a ray finds is its top floor; over the creek, a bridge
 		if hit.is_empty():
 			misses += 1
@@ -101,7 +109,12 @@ func _check_collision(at: Vector2) -> void:
 		var y: float = hit.position.y
 		if y < want - 0.25 or y > want + 0.6:         # roads sit 10 cm above their bed, drives and paths a few cm more
 			off += 1
-			printerr("  off: %s found %.2f, the plan says %.2f" % [p, y, want])
+			var owner_name := ""
+			var node: Node = hit.collider
+			while node != null and owner_name.length() < 60:
+				owner_name += "/" + String(node.name)
+				node = node.get_parent()
+			printerr("  off: %s found %.2f, the plan says %.2f (%s)" % [p, y, want, owner_name])
 	check(misses == 0, "around %s a ray down always finds ground to stand on (%d of %d missed)" % [at, misses, samples])
 	check(off <= 1, "around %s the ground is where the plan says (%d of %d are off)" % [at, off, samples])
 	var tested := 0
