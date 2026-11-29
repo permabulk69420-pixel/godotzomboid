@@ -108,3 +108,14 @@ func _plan_shots() -> void:
 		_add("house_front", t * Vector3(door_x - 4.0, 1.65, 9.0), t * Vector3(door_x, 2.0, -3.0))
 		_add("hall", t * Vector3(door_x, 1.65, -0.8), t * Vector3(door_x, 1.3, -8.0))
 	_add("aerial_suburb", Vector3(-60, 70, 90), Vector3(-60, 0, -10))
+	# the two-storey house: outside, the hall, the stairs, upstairs
+	for l: Dictionary in plan.lots:
+		if l.building == "twostorey_a":
+			var o2: Vector2 = l.origin
+			var t2 := Transform3D(Basis(Vector3.UP, float(l.yaw)), Vector3(o2.x, float(l.h), o2.y))
+			var dx: float = l.door_x
+			_add("ts_front", t2 * Vector3(dx - 5.0, 1.65, 13.0), t2 * Vector3(dx, 3.0, -3.0))
+			_add("ts_hall", t2 * Vector3(dx, 1.8, -1.0), t2 * Vector3(dx, 1.5, -8.0))
+			_add("ts_stairs", t2 * Vector3(6.0, 1.8, -9.0), t2 * Vector3(6.0, 3.6, -3.0))
+			_add("ts_upstairs", t2 * Vector3(5.0, 4.6, -3.0), t2 * Vector3(4.6, 4.2, -9.0))
+			break

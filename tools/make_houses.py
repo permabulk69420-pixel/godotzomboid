@@ -15,6 +15,7 @@ Output, per variant: assets/houses/house_<n>.glb with objects
   exterior   - outside walls, roof, frames, porch, garage (always drawn)
   interior   - inside walls, floors, ceilings, furniture (the game hides it from a distance)
   glass      - window panes
+  lod        - the same house with a few hundred triangles, for when it is far away (closed walls, dark window rectangles)
   collision_solid, collision_walk - simple boxes for bumping into and for standing on (not drawn)
 plus assets/houses/houses.json describing each variant (size, door, garage) for the street generator.
 
@@ -53,14 +54,15 @@ Y = Vector((0, 1, 0))
 Z = Vector((0, 0, 1))
 
 MATERIALS = ["ext_wall", "trim", "roof", "glass", "int_wall", "ceiling", "floor_wood", "floor_tiles", "porch",
-             "garage_door", "fabric", "furn_wood", "appliance", "counter", "door"]
+             "garage_door", "fabric", "furn_wood", "appliance", "counter", "door", "glass_lod"]
 
 
 # ---- a mesh being built ------------------------------------------------------------------------------------------------------------
 
 class Part:
-    def __init__(self, name):
+    def __init__(self, name, cell_scale=1.0):
         self.name = name
+        self.cell_scale = cell_scale     # >1 makes every grid coarser (the LOD copy has few vertices)
         self.verts = []
         self.faces = []      # (vertex indices, material name, uvs per corner)
 
@@ -72,6 +74,7 @@ class Part:
             return
         ua = (uaxis or du.normalized())
         va = (vaxis or dv.normalized())
+        cell = cell * self.cell_scale
         nu = max(1, math.ceil(du.length / cell - 1e-6))
         nv = max(1, math.ceil(dv.length / cell - 1e-6))
         base = len(self.verts)
@@ -162,7 +165,7 @@ def openings_panels(a0, a1, z0, z1, openings):
 
 
 def wall(out_part, in_part, along, c_out, inward, a0, a1, openings, out_mat, in_mat, reveal_part, reveal_mat,
-         out_z=(0.0, TOP), in_z=(FLOOR, TOP), thickness=T, solid=None, out_range=None):
+         out_z=(0.0, TOP), in_z=(FLOOR, TOP), thickness=T, solid=None, out_range=None, floor_z=FLOOR, solid_z=(0.0, TOP)):
     """A straight wall. `along` is "x" or "y"; its outer face lies at coordinate c_out and the room is on the `inward` side (+1/-1).
     openings: [(a0, a1, sill, head)] cut through both faces, with reveals (the faces inside the opening) between them."""
     c_in = c_out + inward * thickness
@@ -182,24 +185,24 @@ def wall(out_part, in_part, along, c_out, inward, a0, a1, openings, out_mat, in_
             reveal_part.quad((oa0, lo_c, sill), (0, hi_c - lo_c, 0), (0, 0, head - sill), reveal_mat, CELL, Y, Z)     # faces +x
             reveal_part.quad((oa1, hi_c, sill), (0, lo_c - hi_c, 0), (0, 0, head - sill), reveal_mat, CELL, Y, Z)     # faces -x
             reveal_part.flat_rect("-z", head, oa0, oa1, lo_c, hi_c, reveal_mat)
-            if sill > FLOOR + 0.01:
+            if sill > floor_z + 0.01:
                 reveal_part.flat_rect("+z", sill, oa0, oa1, lo_c, hi_c, reveal_mat)
         else:
             reveal_part.quad((hi_c, oa0, sill), (lo_c - hi_c, 0, 0), (0, 0, head - sill), reveal_mat, CELL, X, Z)     # faces +y
             reveal_part.quad((lo_c, oa1, sill), (hi_c - lo_c, 0, 0), (0, 0, head - sill), reveal_mat, CELL, X, Z)     # faces -y
             reveal_part.flat_rect("-z", head, lo_c, hi_c, oa0, oa1, reveal_mat)
-            if sill > FLOOR + 0.01:
+            if sill > floor_z + 0.01:
                 reveal_part.flat_rect("+z", sill, lo_c, hi_c, oa0, oa1, reveal_mat)
     if solid is not None:
         # collision: the wall between its door openings (windows count as solid)
-        doors = sorted((o[0], o[1]) for o in openings if o[2] <= FLOOR + 0.01)
+        doors = sorted((o[0], o[1]) for o in openings if o[2] <= floor_z + 0.01)
         cursor = a0
         for d0, d1 in doors + [(a1, a1)]:
             if d0 - cursor > 0.01:
                 if along == "x":
-                    solid.add((cursor, lo_c, 0), (d0, hi_c, TOP))
+                    solid.add((cursor, lo_c, solid_z[0]), (d0, hi_c, solid_z[1]))
                 else:
-                    solid.add((lo_c, cursor, 0), (hi_c, d0, TOP))
+                    solid.add((lo_c, cursor, solid_z[0]), (hi_c, d0, solid_z[1]))
             cursor = d1
 
 
@@ -234,7 +237,7 @@ def window_dressing(ext, glass, along, c_out, inward, oa0, oa1, sill, head):
 
 # ---- roofs -------------------------------------------------------------------------------------------------------------------------
 
-def gable_roof(ext, x0, x1, y0, y1, top, ridge_along, oh_len=(OVERHANG, OVERHANG), oh_span=(OVERHANG, OVERHANG), gable_mat="ext_wall"):
+def gable_roof(ext, x0, x1, y0, y1, top, ridge_along, oh_len=(OVERHANG, OVERHANG), oh_span=(OVERHANG, OVERHANG), gable_mat="ext_wall", pitch=None):
     """A gable roof over the rectangle, ridge running along x or y, with overhangs (per end and per side), fascia, a ridge cap
     and the gable end walls. Returns the height of the ridge."""
     if ridge_along == "x":
@@ -250,7 +253,8 @@ def gable_roof(ext, x0, x1, y0, y1, top, ridge_along, oh_len=(OVERHANG, OVERHANG
     origin = P(0, 0, 0)
     half = (span1 - span0) * 0.5
     mid = span0 + half
-    ridge_z = top + half * PITCH
+    pitch = PITCH if pitch is None else pitch
+    ridge_z = top + half * pitch
     L0, L1 = len0 - oh_len[0], len1 + oh_len[1]
     along_vec = P(1, 0, 0) - origin
 
@@ -264,7 +268,7 @@ def gable_roof(ext, x0, x1, y0, y1, top, ridge_along, oh_len=(OVERHANG, OVERHANG
     cap_z = ridge_z
     for side, oh in ((-1, oh_span[0]), (1, oh_span[1])):
         eave_s = mid + side * (half + oh)
-        eave_z = top - oh * PITCH
+        eave_z = top - oh * pitch
         start = P(L0 if side < 0 else L1, eave_s, eave_z)
         du = P(L1 - L0 if side < 0 else L0 - L1, 0, 0) - origin
         dv = P(0, mid, ridge_z) - P(0, eave_s, eave_z)
@@ -463,7 +467,34 @@ def make_house(index):
     # furniture
     furnish(inn, solid, rng, xL, hx0, hx1, xR, yF, yk, yb1, yb2, yB)
 
-    parts = [ext, inn, glass]
+    # The LOD copy, drawn beyond ~110 m: closed walls, roof, garage and porch roof, with the windows and doors only as dark
+    # rectangles. A few hundred triangles instead of ~8000, and it merges into one draw call with every other house's.
+    lod = Part("lod", cell_scale=7.0)
+    lod.wall_rect("-y", 0.0, -W / 2, W / 2, 0.0, TOP, "ext_wall")
+    lod.wall_rect("+y", D, -W / 2, W / 2, 0.0, TOP, "ext_wall")
+    lod.wall_rect("-x", -W / 2, 0.0, D, 0.0, TOP, "ext_wall")
+    lod.wall_rect("+x", W / 2, 0.0, D, 0.0, TOP, "ext_wall")
+    for along, c, inward, openings in (("x", 0.0, 1, front_open), ("x", D, -1, back_open), ("y", -W / 2, 1, left_open), ("y", W / 2, -1, right_open)):
+        for o in openings:
+            facing = {("x", 1): "-y", ("x", -1): "+y", ("y", 1): "-x", ("y", -1): "+x"}[(along, inward)]
+            off = -0.03 * inward
+            lod.wall_rect(facing, c + off, o[0], o[1], o[2], o[3], "door" if o[2] <= FLOOR + 0.01 else "glass_lod")
+    gable_roof(lod, -W / 2, W / 2, 0.0, D, TOP, ridge)
+    if porch:
+        pw, pd = 3.4, 1.9
+        shed_roof(lod, door_x - pw / 2 - 0.2, door_x + pw / 2 + 0.2, 0.0, pd + 0.25, TOP - 0.45, TOP - 0.62)
+    else:
+        lod.box((door_x - 0.8, -0.6, 0), (door_x + 0.8, 0, FLOOR * 0.6), "porch", 1.0)
+    if garage:
+        lod.wall_rect("-y", gy0, gx0, gx1, 0.0, gtop, "ext_wall")
+        lod.wall_rect("-y", gy0 - 0.03, dx0, dx1, 0.05, door_h, "garage_door")
+        lod.wall_rect("+y", gy1, gx0, gx1, 0.0, gtop, "ext_wall")
+        lod.wall_rect("+x", gx1, gy0, gy1, 0.0, gtop, "ext_wall")
+        if gy1 > D:
+            lod.wall_rect("-x", gx0, D, gy1, 0.0, gtop, "ext_wall")
+        gable_roof(lod, gx0, gx1, gy0, gy1, gtop, "y", oh_span=(0.03, OVERHANG))
+
+    parts = [ext, inn, glass, lod]
     min_x = -W / 2 - OVERHANG
     max_x = (W / 2 + 6.2 + OVERHANG) if garage else W / 2 + OVERHANG
     info = {
@@ -668,7 +699,7 @@ def render_preview(path, info):
 def build_variant(index, preview):
     reset_scene()
     parts, solid_part, walk_part, info = make_house(index)
-    ext, inn, glass = [to_object(p) for p in parts]
+    ext, inn, glass, lod = [to_object(p) for p in parts]
     solid = to_object(solid_part)
     walk = to_object(walk_part)
     bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, 0))
@@ -677,7 +708,15 @@ def build_variant(index, preview):
     glass.hide_render = True
     solid.hide_render = True
     walk.hide_render = True
+    # the LOD copy sits exactly on the real exterior, so each is baked on its own with the other hidden (together they would shade each other black)
+    lod.hide_render = True
     bake_shading([ext, inn], ground)
+    lod.hide_render = False
+    for o in (ext, inn):
+        o.hide_render = True
+    bake_shading([lod], ground)
+    for o in (ext, inn):
+        o.hide_render = False
     glass.data.color_attributes.new("Col", "BYTE_COLOR", "POINT")
     for c in glass.data.color_attributes["Col"].data:
         c.color = (1, 1, 1, 1)
@@ -688,13 +727,14 @@ def build_variant(index, preview):
         render_preview(f"/tmp/house_{index}.png", info)
     bpy.data.objects.remove(ground)
     bpy.ops.object.select_all(action="DESELECT")
-    for o in (ext, inn, glass, solid, walk):
+    for o in (ext, inn, glass, lod, solid, walk):
         o.select_set(True)
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, info["file"]), use_selection=True, export_format="GLB",
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_normals=True,
                               export_texcoords=True, export_materials="EXPORT", export_image_format="NONE", export_yup=True)
-    info["triangles"] = sum(len(p.faces) * 2 for p in parts)
+    info["triangles"] = sum(len(p.faces) * 2 for p in parts[:3])
+    info["lod_triangles"] = len(parts[3].faces) * 2
     return info
 
 

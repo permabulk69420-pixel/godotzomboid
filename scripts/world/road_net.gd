@@ -15,7 +15,7 @@ const SAMPLE := 3.0
 const MOUTH_MARGIN := 0.4
 
 # which batch (one per ground material) each band surface goes into, and its shade
-const BATCH := {"asphalt": "asphalt", "asphalt_marked": "asphalt_marked", "kerb": "concrete", "kerb_face": "concrete", "footpath": "concrete",
+const BATCH := {"asphalt": "asphalt", "asphalt_marked": "asphalt", "kerb": "concrete", "kerb_face": "concrete", "footpath": "concrete",
 	"path_face": "concrete", "verge": "lawn", "paving": "paving", "gravel": "gravel", "dirt": "dirt"}
 const SHADE := {"kerb": 0.86, "kerb_face": 0.74, "path_face": 0.78, "footpath": 1.0, "paving": 1.0}
 
@@ -448,19 +448,19 @@ func _batch(batches: Dictionary, key: String) -> MeshBatch:
 
 
 # The road's ribbon between cross-sections k0 and k1 (inclusive), both sides. `painter` is an optional Callable(surface, Vector3) -> Color.
-func emit_road(batches: Dictionary, rid: int, k0: int, k1: int, painter: Callable = Callable()) -> void:
+func emit_road(batches: Dictionary, rid: int, k0: int, k1: int, painter: Callable = Callable(), single_key: String = "") -> void:
 	var r: Dictionary = roads[rid]
 	var count: int = (r.sec_s as PackedFloat32Array).size()
 	if count < 2:
 		return
 	k1 = mini(k1, count - 1)
 	var uniform := [RoadProfiles.PROFILES[r.kind].side]
-	_strip(batches, r.sec_pos, r.sec_left, r.sec_h, r.sec_s, uniform, k0, k1, true, 1.0, painter)
-	_strip(batches, r.sec_pos, r.sec_right, r.sec_h, r.sec_s, uniform, k0, k1, true, -1.0, painter)
+	_strip(batches, r.sec_pos, r.sec_left, r.sec_h, r.sec_s, uniform, k0, k1, true, 1.0, painter, single_key)
+	_strip(batches, r.sec_pos, r.sec_right, r.sec_h, r.sec_s, uniform, k0, k1, true, -1.0, painter, single_key)
 
 
 # A junction (or dead end): its carriageway polygon and the bands ringing it.
-func emit_node(batches: Dictionary, nid: int, painter: Callable = Callable()) -> void:
+func emit_node(batches: Dictionary, nid: int, painter: Callable = Callable(), single_key: String = "") -> void:
 	var n: Dictionary = nodes[nid]
 	var poly: PackedVector2Array = n.poly
 	if poly.size() >= 3:
@@ -475,7 +475,7 @@ func emit_node(batches: Dictionary, nid: int, painter: Callable = Callable()) ->
 			clean_h.remove_at(clean_h.size() - 1)
 		var tris := Geometry2D.triangulate_polygon(clean)
 		if not tris.is_empty():
-			var b := _batch(batches, "asphalt")
+			var b := _batch(batches, single_key if single_key != "" else "asphalt")
 			var base := b.vertex_count()
 			for i in clean.size():
 				var p := Vector3(clean[i].x, clean_h[i], clean[i].y)
@@ -490,7 +490,7 @@ func emit_node(batches: Dictionary, nid: int, painter: Callable = Callable()) ->
 		var total: float = maxf(o.cum[pts.size() - 1], 0.001)
 		for j in pts.size():
 			profs.append(RoadProfiles.blend(o.kind_a, o.kind_b, float(o.cum[j]) / total))
-		_strip(batches, pts, o.out, o.h, o.cum, profs, 0, pts.size() - 1, false, 1.0, painter)
+		_strip(batches, pts, o.out, o.h, o.cum, profs, 0, pts.size() - 1, false, 1.0, painter, single_key)
 
 
 static func _paint(painter: Callable, surface: String, p: Vector3) -> Color:
@@ -505,7 +505,7 @@ static func _paint(painter: Callable, surface: String, p: Vector3) -> Color:
 # grow away from the line (for a road side: its left or right; for a junction ring: away from the carriageway). from_centre: the line is
 # the centre line (the first band starts at offset 0) instead of the carriageway edge.
 func _strip(batches: Dictionary, pos: PackedVector2Array, out: PackedVector2Array, h: PackedFloat32Array, along: PackedFloat32Array,
-		profs: Array, i0: int, i1: int, from_centre: bool, side: float, painter: Callable) -> void:
+		profs: Array, i0: int, i1: int, from_centre: bool, side: float, painter: Callable, single_key: String = "") -> void:
 	for j in range(i0, i1):
 		var pa: Array = profs[0] if profs.size() == 1 else profs[j]
 		var pb: Array = profs[0] if profs.size() == 1 else profs[j + 1]
@@ -532,7 +532,7 @@ func _strip(batches: Dictionary, pos: PackedVector2Array, out: PackedVector2Arra
 				prev_off_b = off_b
 				prev_y = y
 				continue
-			var b := _batch(batches, BATCH[surface])
+			var b := _batch(batches, single_key if single_key != "" else BATCH[surface])
 			var ya0 := prev_y
 			var yb0: float = float(pb[k - 1][1]) if k > 0 else 0.0
 			var out_a := out[j]

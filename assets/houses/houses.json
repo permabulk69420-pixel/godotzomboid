@@ -561,7 +561,8 @@
     2.5,
     -0.6
    ],
-   "triangles": 18144
+   "triangles": 18144,
+   "lod_triangles": 262
   },
   {
    "id": 1,
@@ -1124,7 +1125,8 @@
     0.0,
     -0.0
    ],
-   "triangles": 16888
+   "triangles": 16888,
+   "lod_triangles": 258
   },
   {
    "id": 2,
@@ -1687,7 +1689,8 @@
     2.5,
     -0.6
    ],
-   "triangles": 17284
+   "triangles": 17284,
+   "lod_triangles": 264
   },
   {
    "id": 3,
@@ -2336,7 +2339,8 @@
     2.85,
     -0.0
    ],
-   "triangles": 15812
+   "triangles": 15812,
+   "lod_triangles": 176
   },
   {
    "id": 4,
@@ -2899,7 +2903,8 @@
     2.5,
     -1.2
    ],
-   "triangles": 17736
+   "triangles": 17736,
+   "lod_triangles": 256
   },
   {
    "id": 5,
@@ -3462,7 +3467,8 @@
     0.0,
     -1.2
    ],
-   "triangles": 17564
+   "triangles": 17564,
+   "lod_triangles": 256
   },
   {
    "id": 6,
@@ -4025,7 +4031,8 @@
     2.5,
     -0.6
    ],
-   "triangles": 16302
+   "triangles": 16302,
+   "lod_triangles": 248
   },
   {
    "id": 7,
@@ -4674,7 +4681,8 @@
     2.85,
     -0.0
    ],
-   "triangles": 17432
+   "triangles": 17432,
+   "lod_triangles": 186
   }
  ]
 }

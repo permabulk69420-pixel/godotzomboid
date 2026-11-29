@@ -89,6 +89,13 @@ def main() -> None:
         size = [height_mm / 1000.0, width_mm / 1000.0] if turn else [width_mm / 1000.0, height_mm / 1000.0]
         index[name] = {"source": f"https://polyhaven.com/a/{asset}", "size_m": [round(size[0], 3), round(size[1], 3)]}
         json.dump(index, open(index_path, "w"), indent=1, sort_keys=True)
+    # the average colour of each material's albedo (sRGB, 0..1): the far-away versions of buildings and ground are drawn in plain
+    # colours and need to match what the textures look like from a distance
+    for name, entry in index.items():
+        if "avg" not in entry:
+            small = Image.open(os.path.join(ROOT, name, "albedo.jpg")).convert("RGB").resize((1, 1), Image.BOX)
+            entry["avg"] = [round(c / 255.0, 3) for c in small.getpixel((0, 0))]
+    json.dump(index, open(index_path, "w"), indent=1, sort_keys=True)
     print("materials ready:", ", ".join(sorted(index)))
 
 

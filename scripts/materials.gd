@@ -25,6 +25,15 @@ static func _load_info() -> void:
 		push_error("Materials: could not read materials.json")
 
 
+# The average colour of a material's albedo as linear light (what it looks like from far away).
+static func average_linear(kind: String) -> Color:
+	_load_info()
+	if _info.has(kind) and _info[kind].has("avg"):
+		var a: Array = _info[kind]["avg"]
+		return Color(a[0], a[1], a[2]).srgb_to_linear()
+	return Color(0.5, 0.5, 0.5).srgb_to_linear()
+
+
 static func has_texture(kind: String) -> bool:
 	_load_info()
 	return _info.has(kind)
@@ -127,7 +136,7 @@ static func for_batch(key: String) -> Material:
 			return tinted("footpath")
 		"painted":
 			return painted(0.6)
-		"painted_rough":
+		"painted_rough", "far_ground", "far_arch":
 			return painted(0.9)
 		"glass":
 			return glass()
@@ -205,6 +214,37 @@ static func glass() -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cache["glass"] = m
 	return m
+
+
+# Everything the world will ever ask for, as small steps to run a few per frame while loading, so no texture is loaded or material built
+# for the first time while you are walking about. (Returns Callables.)
+static func preload_steps() -> Array:
+	var steps: Array = []
+	for kind in ["lawn", "asphalt", "footpath", "siding", "brick", "stucco", "shingles", "paving", "gravel", "dirt", "driveway", "plaster",
+			"metal_wall", "metal_roof", "tile_roof", "concrete_wall", "factory_brick", "cladding", "concrete_floor", "checker_tiles", "shutter", "forest_floor", "dry_grass", "rock", "sand"]:
+		if _info_has(kind):
+			steps.append(func(): tinted(kind))
+	steps.append(func(): painted(0.9))
+	steps.append(func(): painted(0.6))
+	steps.append(func(): glass())
+	steps.append(func(): foliage_shaded("leaf_cluster", true))
+	steps.append(func(): foliage_shaded("grass", false))
+	steps.append(func(): foliage_shaded("ivy", false))
+	# the interior surfaces of houses, in every colour a house can be given
+	for surface in ["ceiling", "floor_wood", "floor_tiles", "porch", "furn_wood", "appliance", "counter"]:
+		steps.append(func(): for_house_surface(surface, {}))
+	for c in Styles.INSIDE:
+		steps.append(func(): for_house_surface("int_wall", {"inside": c}))
+	for c in Styles.FABRIC:
+		steps.append(func(): for_house_surface("fabric", {"fabric": c}))
+	for c in Styles.DOOR:
+		steps.append(func(): for_house_surface("door", {"door": c}))
+	return steps
+
+
+static func _info_has(kind: String) -> bool:
+	_load_info()
+	return _info.has(kind)
 
 
 # The material for one surface of a house, by the name it was given in Blender, for a house dressed in `style`

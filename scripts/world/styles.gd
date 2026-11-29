@@ -31,4 +31,13 @@ static func finish(s: Dictionary) -> Dictionary:
 	s["i_trim"] = TintPalette.index_of(s.trim)
 	s["i_door"] = TintPalette.index_of(s.door)
 	s["i_garage"] = TintPalette.index_of((s.trim as Color).darkened(0.05))
+	# the far-away versions are plain colours: the texture's average colour times the paint, as the shader would have mixed them
+	s["i_wall_far"] = TintPalette.index_of(far_colour(String(s.wall), s.wall_tint))
+	s["i_roof_far"] = TintPalette.index_of(far_colour("shingles", s.roof_tint))
 	return s
+
+
+# What a textured, tinted surface looks like from far away, as an sRGB colour for the palette.
+static func far_colour(texture_kind: String, tint: Color) -> Color:
+	var lin := Materials.average_linear(texture_kind) * tint.srgb_to_linear()
+	return Color(lin.r, lin.g, lin.b).linear_to_srgb()

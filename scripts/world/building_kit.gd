@@ -42,7 +42,7 @@ static func preload_kit(key: String) -> Dictionary:
 
 static func _load(key: String) -> Dictionary:
 	var entry := BuildingCatalog.get_entry(key)
-	var kit := {"key": key, "entry": entry, "ext": {}, "glass": {}, "interior": null, "interior_names": PackedStringArray(),
+	var kit := {"key": key, "entry": entry, "ext": {}, "glass": {}, "lod": {}, "interior": null, "interior_names": PackedStringArray(),
 		"solid": null, "walk": null, "occluder": null, "ext_tris": 0, "interior_tris": 0}
 	var scene: PackedScene = load(entry.file)
 	if scene == null:
@@ -61,6 +61,15 @@ static func _load(key: String) -> Dictionary:
 			var shape := ConcavePolygonShape3D.new()
 			shape.set_faces(xf * mi.mesh.get_faces())
 			kit["walk" if part.contains("walk") else "solid"] = shape
+		elif part == "lod":
+			for i in mi.mesh.get_surface_count():
+				var source := mi.mesh.surface_get_material(i)
+				var surface_name := (source.resource_name if source != null else "").get_slice(".", 0)
+				var packed := _pack(mi.mesh.surface_get_arrays(i), xf)
+				if kit.lod.has(surface_name):
+					_append(kit.lod[surface_name], packed)
+				else:
+					kit.lod[surface_name] = packed
 		elif part.begins_with("exterior") or part == "glass":
 			var target: Dictionary = kit["glass" if part == "glass" else "ext"]
 			for i in mi.mesh.get_surface_count():

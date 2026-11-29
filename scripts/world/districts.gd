@@ -97,7 +97,7 @@ static func _link(net: RoadNet, rng: RandomNumberGenerator, kind: String, a: int
 
 static func _old_suburb_lots(plan: WorldPlan) -> void:
 	var prm := {
-		"types": [["house_0", 1.0], ["house_1", 1.0], ["house_2", 1.0], ["house_3", 1.0], ["house_4", 1.0], ["house_5", 1.0], ["house_6", 1.0], ["house_7", 1.0]],
+		"types": [["house_0", 1.0], ["house_1", 1.0], ["house_2", 1.0], ["house_3", 1.0], ["house_4", 1.0], ["house_5", 1.0], ["house_6", 1.0], ["house_7", 1.0], ["twostorey_a", 2.0]],
 		"lot_w": Vector2(17.0, 26.0), "setback": Vector2(7.0, 9.5), "max_depth": 34.0, "gap": 0.04, "district": 0,
 		"wild": Vector3(0.35, 0.45, 0.2),
 	}
