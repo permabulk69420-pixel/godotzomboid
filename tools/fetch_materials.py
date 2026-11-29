@@ -30,6 +30,24 @@ MATERIALS = {
     "wood_floor": ("laminate_floor_02", "2k", False),
     "tiles": ("floor_tiles_06", "2k", False),
     "bark": ("bark_brown_02", "1k", False),
+    # the wider world: other ground, walls and roofs
+    "gravel": ("gravel_floor", "1k", False),
+    "dirt": ("park_dirt", "1k", False),
+    "paving": ("brick_pavement_02", "1k", False),
+    "forest_floor": ("forest_ground_04", "1k", False),
+    "dry_grass": ("sparse_grass", "1k", False),
+    "mud": ("brown_mud", "1k", False),
+    "rock": ("rock_boulder_dry", "1k", False),
+    "sand": ("playground_sand", "1k", False),
+    "metal_wall": ("corrugated_iron", "1k", False),
+    "metal_roof": ("corrugated_iron_02", "1k", False),
+    "tile_roof": ("clay_roof_tiles", "1k", False),
+    "concrete_wall": ("concrete_wall_004", "1k", False),
+    "factory_brick": ("factory_brick", "1k", False),
+    "cladding": ("exterior_wall_cladding", "1k", False),
+    "concrete_floor": ("concrete_floor_02", "1k", False),
+    "checker_tiles": ("checkered_pavement_tiles", "1k", False),
+    "shutter": ("painted_metal_shutter", "1k", False),
 }
 
 MAPS = {"albedo": "Diffuse", "normal": "nor_gl", "orm": "arm"}

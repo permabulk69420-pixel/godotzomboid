@@ -1,4 +1,4 @@
-# The test street: you stand at one end of a generated suburban street at golden hour and can walk around it, and into any house.
+# The open world: you stand on Maple Street at golden hour and can walk anywhere in a streamed, generated town, and into the houses.
 # In a headset (OpenXR, Quest) you have hands on the controllers; the left stick walks (click it in to sprint, until you let the stick
 # go) and the right stick turns. A performance readout sits on your left wrist like a watch; click both sticks to hide or show it.
 # On a flat screen the camera stands where you would: WASD walks (Shift sprints), Q/E or the arrow keys turn.
@@ -16,9 +16,9 @@ const BODY_LIFT := 0.3              # it floats this far off the floor, so kerbs
 const STEP_REACH := 0.45            # how far above your feet the floor is looked for (just over a step)
 const STEP_DROP := 0.8              # and how far below
 const EYE_HEIGHT := 1.62            # flat-screen camera height
-const STREET_SEED := 1
+const WORLD_SEED := 1
 const FOG_OUTSIDE := 0.004          # fog density outdoors; it fades to nothing when you are inside a house (it hazed the rooms)
-const START := Vector3(-70.0, 0.0, 1.5)    # the west end of the street, on the road, facing east along it
+const START := Vector3(-70.0, 0.0, 1.5)    # on Maple Street, facing east along it
 
 var vr := false
 var rig: Node3D
@@ -26,7 +26,9 @@ var camera: Camera3D
 var left_controller: XRController3D
 var right_controller: XRController3D
 var body: CharacterBody3D
-var street: Street
+var world: World
+var loading_label: Label3D
+var world_ready := false
 var space_warp: Object = null       # OpenXRFbSpaceWarpExtension singleton, if the runtime and build support it
 var overlay: Label3D
 var overlay_timer := 0.0
@@ -42,9 +44,8 @@ var indoors := false
 func _ready() -> void:
 	vr = _start_xr()
 	_build_environment()
-	street = Street.new(STREET_SEED)
-	street.name = "Street"
-	add_child(street)
+	world = World.new(WORLD_SEED)
+	add_child(world)
 
 	if vr:
 		rig = XROrigin3D.new()
@@ -67,6 +68,10 @@ func _ready() -> void:
 	camera.far = 400.0
 	camera.current = true
 	rig.add_child(camera)
+	world.focus = camera
+	world.ready_to_play.connect(_on_world_ready)
+	loading_label = _make_loading_label()
+	camera.add_child(loading_label)
 	if vr:
 		hands = VrHands.new({"left": left_controller, "right": right_controller})
 	overlay = _make_overlay()
@@ -84,7 +89,7 @@ func _ready() -> void:
 	body = CharacterBody3D.new()
 	body.name = "Body"
 	body.collision_layer = 0
-	body.collision_mask = Street.SOLID_LAYER
+	body.collision_mask = World.SOLID_LAYER
 	body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = BODY_RADIUS
@@ -105,8 +110,33 @@ func _ready() -> void:
 	print("Godot Zomboid ready%s" % (" · headset" if vr else ""))
 
 
+func _on_world_ready() -> void:
+	world_ready = true
+	loading_label.visible = false
+	print("Godot Zomboid world ready (%d chunks around you, plan %.0f ms)" % [world.chunks.size(), world.stats.plan_ms])
+
+
+static func _make_loading_label() -> Label3D:
+	var label := Label3D.new()
+	label.name = "Loading"
+	label.text = "Loading..."
+	label.pixel_size = 0.0012
+	label.font_size = 40
+	label.outline_size = 12
+	label.no_depth_test = true
+	label.render_priority = 20
+	label.modulate = Color(1.0, 0.95, 0.8)
+	label.position = Vector3(0.0, 0.0, -1.2)
+	return label
+
+
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
+	if not world_ready:
+		loading_label.text = world.loading_text() if world.loading_text() != "" else "Loading..."
+		if vr:
+			hands.update(dt)
+		return
 	var move := Vector2.ZERO
 	var turn := 0.0
 	if vr:
@@ -171,7 +201,7 @@ func locomote(move: Vector2, turn: float, dt: float) -> void:
 # Your height follows whatever floor is under your head: the road, footpaths, porches and house floors (the walkable layer).
 func _follow_ground(dt: float) -> void:
 	var from := Vector3(camera.global_position.x, rig.global_position.y + STEP_REACH, camera.global_position.z)
-	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3(0.0, -(STEP_REACH + STEP_DROP), 0.0), Street.WALK_LAYER)
+	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3(0.0, -(STEP_REACH + STEP_DROP), 0.0), World.WALK_LAYER)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		return
@@ -290,6 +320,7 @@ func _overlay_text() -> String:
 	lines.append("Triangles %dk   occlusion %s" % [int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000),
 		"on" if get_viewport().use_occlusion_culling else "off"])
 	lines.append("%s%s  at %.0f, %.0f" % ["indoors" if indoors else "outdoors", "  sprint" if sprinting else "", rig.global_position.x, rig.global_position.z])
+	lines.append(world.status_text())
 	return "\n".join(lines)
 
 

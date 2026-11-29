@@ -8,7 +8,8 @@ class_name Materials
 extends RefCounted
 
 const ROOT := "res://assets/materials/"
-const TILE_OVERRIDE := {"siding": 2.6, "lawn": 3.5}   # siding: ~12 cm boards; lawn: larger so the repeat is less obvious
+const TINT_SHADER := "res://shaders/tinted.gdshader"
+const TILE_OVERRIDE := {"siding": 2.6, "lawn": 3.5, "gravel": 3.0, "dirt": 3.5, "forest_floor": 4.0, "dry_grass": 3.0, "sand": 3.0}   # siding: ~12 cm boards; lawn: larger so the repeat is less obvious
 
 static var _info: Dictionary = {}
 static var _cache: Dictionary = {}
@@ -57,6 +58,89 @@ static func textured(kind: String, tint: Color = Color.WHITE) -> StandardMateria
 	return m
 
 
+static var _tint_shaders: Dictionary = {}
+
+
+static func _tint_shader(double_sided: bool) -> Shader:
+	if _tint_shaders.has(double_sided):
+		return _tint_shaders[double_sided]
+	var base: Shader = load(TINT_SHADER)
+	var shader := base
+	if double_sided:
+		shader = Shader.new()
+		shader.code = base.code.replace("render_mode cull_back;", "render_mode cull_disabled;")
+	_tint_shaders[double_sided] = shader
+	return shader
+
+
+# The world's surface material: a Poly Haven material (albedo + normal + packed AO/roughness/metal, tiled at its real size) that is
+# tinted per vertex from the shared paint palette (TintPalette) and multiplied by the vertex colours (baked shading). One material
+# per kind, shared by everything, however many differently painted houses use it.
+static func tinted(kind: String, double_sided: bool = false) -> ShaderMaterial:
+	var key := "tinted/%s/%s" % [kind, double_sided]
+	if _cache.has(key):
+		return _cache[key]
+	_load_info()
+	var m := ShaderMaterial.new()
+	m.resource_name = key
+	m.shader = _tint_shader(double_sided)
+	m.set_shader_parameter("palette", TintPalette.texture())
+	if _info.has(kind):
+		var size: Array = _info[kind]["size_m"]
+		var tile_x: float = TILE_OVERRIDE.get(kind, float(size[0]))
+		var tile_y: float = TILE_OVERRIDE.get(kind, float(size[1]))
+		m.set_shader_parameter("uv_scale", Vector2(1.0 / tile_x, 1.0 / tile_y))
+		m.set_shader_parameter("albedo_tex", load(ROOT + kind + "/albedo.jpg"))
+		m.set_shader_parameter("normal_tex", load(ROOT + kind + "/normal.jpg"))
+		m.set_shader_parameter("orm_tex", load(ROOT + kind + "/orm.jpg"))
+		m.set_shader_parameter("textured", true)
+	else:
+		push_warning("Materials: no textures for '%s'" % kind)
+		m.set_shader_parameter("textured", false)
+	_cache[key] = m
+	return m
+
+
+# An untextured painted surface (trim, doors, metal, furniture): palette tint x vertex colour.
+static func painted(roughness: float = 0.7, double_sided: bool = false) -> ShaderMaterial:
+	var key := "painted/%.2f/%s" % [roughness, double_sided]
+	if _cache.has(key):
+		return _cache[key]
+	var m := ShaderMaterial.new()
+	m.resource_name = key
+	m.shader = _tint_shader(double_sided)
+	m.set_shader_parameter("palette", TintPalette.texture())
+	m.set_shader_parameter("textured", false)
+	m.set_shader_parameter("plain_roughness", roughness)
+	_cache[key] = m
+	return m
+
+
+# The material for a ground / architecture batch key (see RoadNet.BATCH and the chunk builder).
+static func for_batch(key: String) -> Material:
+	match key:
+		"lawn", "asphalt", "footpath", "driveway", "gravel", "dirt", "paving", "dry_grass", "forest_floor", "mud", "sand", "rock":
+			return tinted(key)
+		"asphalt_marked":
+			return tinted("asphalt")
+		"concrete":
+			return tinted("footpath")
+		"painted":
+			return painted(0.6)
+		"painted_rough":
+			return painted(0.9)
+		"glass":
+			return glass()
+		"ivy":
+			return foliage_shaded("ivy", false)
+		"foliage_tree":
+			return foliage_shaded("leaf_cluster", true)
+	if key.begins_with("tex:"):
+		return tinted(key.substr(4))
+	push_warning("Materials: no material for batch '%s'" % key)
+	return painted()
+
+
 # A plain painted or plastic surface: one colour, still shaded by the baked vertex colours.
 static func plain(colour: Color, roughness: float = 0.7, double_sided: bool = false) -> StandardMaterial3D:
 	var key := "plain/%s/%.2f/%s" % [colour.to_html(), roughness, double_sided]
@@ -90,6 +174,21 @@ static func foliage(texture: String = "leaf_cluster") -> StandardMaterial3D:
 	m.roughness = 0.85
 	m.metallic_specular = 0.2
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_cache[key] = m
+	return m
+
+
+# Leaf cards (and, for trees, the bark in the same mesh) with the foliage shader: `texture` is one of assets/foliage/*.png.
+static func foliage_shaded(texture: String = "leaf_cluster", with_bark: bool = true) -> ShaderMaterial:
+	var key := "foliage_shaded/%s/%s" % [texture, with_bark]
+	if _cache.has(key):
+		return _cache[key]
+	var m := ShaderMaterial.new()
+	m.resource_name = key
+	m.shader = load("res://shaders/foliage.gdshader")
+	m.set_shader_parameter("leaf_tex", load("res://assets/foliage/%s.png" % texture))
+	if with_bark:
+		m.set_shader_parameter("bark_tex", load(ROOT + "bark/albedo.jpg"))
 	_cache[key] = m
 	return m
 

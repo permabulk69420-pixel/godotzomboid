@@ -20,12 +20,61 @@
   ],
   "source": "https://polyhaven.com/a/red_brick_03"
  },
+ "checker_tiles": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/checkered_pavement_tiles"
+ },
+ "cladding": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/exterior_wall_cladding"
+ },
+ "concrete_floor": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/concrete_floor_02"
+ },
+ "concrete_wall": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/concrete_wall_004"
+ },
+ "dirt": {
+  "size_m": [
+   3.0,
+   3.0
+  ],
+  "source": "https://polyhaven.com/a/park_dirt"
+ },
  "driveway": {
   "size_m": [
    2.0,
    2.0
   ],
   "source": "https://polyhaven.com/a/concrete_floor_01"
+ },
+ "dry_grass": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/sparse_grass"
+ },
+ "factory_brick": {
+  "size_m": [
+   1.5,
+   1.5
+  ],
+  "source": "https://polyhaven.com/a/factory_brick"
  },
  "footpath": {
   "size_m": [
@@ -34,12 +83,54 @@
   ],
   "source": "https://polyhaven.com/a/concrete_pavement"
  },
+ "forest_floor": {
+  "size_m": [
+   3.15,
+   3.15
+  ],
+  "source": "https://polyhaven.com/a/forest_ground_04"
+ },
+ "gravel": {
+  "size_m": [
+   2.25,
+   2.25
+  ],
+  "source": "https://polyhaven.com/a/gravel_floor"
+ },
  "lawn": {
   "size_m": [
    2.0,
    2.0
   ],
   "source": "https://polyhaven.com/a/leafy_grass"
+ },
+ "metal_roof": {
+  "size_m": [
+   2.7,
+   2.7
+  ],
+  "source": "https://polyhaven.com/a/corrugated_iron_02"
+ },
+ "metal_wall": {
+  "size_m": [
+   1.12,
+   1.12
+  ],
+  "source": "https://polyhaven.com/a/corrugated_iron"
+ },
+ "mud": {
+  "size_m": [
+   1.3,
+   1.3
+  ],
+  "source": "https://polyhaven.com/a/brown_mud"
+ },
+ "paving": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/brick_pavement_02"
  },
  "plaster": {
   "size_m": [
@@ -48,12 +139,33 @@
   ],
   "source": "https://polyhaven.com/a/painted_plaster_wall"
  },
+ "rock": {
+  "size_m": [
+   1.8,
+   1.8
+  ],
+  "source": "https://polyhaven.com/a/rock_boulder_dry"
+ },
+ "sand": {
+  "size_m": [
+   2.07,
+   2.07
+  ],
+  "source": "https://polyhaven.com/a/playground_sand"
+ },
  "shingles": {
   "size_m": [
    8.0,
    8.0
   ],
   "source": "https://polyhaven.com/a/grey_roof_01"
+ },
+ "shutter": {
+  "size_m": [
+   2.0,
+   2.0
+  ],
+  "source": "https://polyhaven.com/a/painted_metal_shutter"
  },
  "siding": {
   "size_m": [
@@ -68,6 +180,13 @@
    1.8
   ],
   "source": "https://polyhaven.com/a/white_stucco_02"
+ },
+ "tile_roof": {
+  "size_m": [
+   4.0,
+   4.0
+  ],
+  "source": "https://polyhaven.com/a/clay_roof_tiles"
  },
  "tiles": {
   "size_m": [

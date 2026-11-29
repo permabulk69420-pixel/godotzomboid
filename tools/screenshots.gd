@@ -1,38 +1,62 @@
-# Takes screenshots of the game from a few fixed spots, for checking the look without a headset.
-# Run (needs a display, e.g. xvfb-run on CI):  godot --rendering-driver opengl3 -s res://tools/screenshots.gd
-# Pictures are written to shots/ in the project folder.
+# Takes pictures of the world from named viewpoints, for checking the look without a headset.
+# Run (needs a display, e.g. xvfb-run):  godot --rendering-driver opengl3 -s res://tools/screenshots.gd [-- --only=a,b --size=960x540 --msaa=4]
+# Pictures are written to shots/ in the project folder. Viewpoints are listed in _plan_shots(); add one to look at something new.
 extends SceneTree
 
-const SETTLE_FRAMES := 40
+const SETTLE_FRAMES := 24
 
 var main: Node3D
+var world: World
 var camera: Camera3D
 var shots: Array = []
 var shot_index := -1
 var wait := 0
+var only: PackedStringArray = []
+var stage := "boot"
 
 
 func _initialize() -> void:
+	var size := Vector2i(960, 540)
+	var msaa := Viewport.MSAA_4X
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			only = arg.get_slice("=", 1).split(",")
+		elif arg.begins_with("--size="):
+			var v := arg.get_slice("=", 1).split("x")
+			size = Vector2i(int(v[0]), int(v[1]))
+		elif arg.begins_with("--msaa="):
+			msaa = {"0": Viewport.MSAA_DISABLED, "2": Viewport.MSAA_2X, "4": Viewport.MSAA_4X, "8": Viewport.MSAA_8X}[arg.get_slice("=", 1)]
+	DisplayServer.window_set_size(size)
+	root.size = size
+	root.msaa_3d = msaa
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://shots"))
 
 
 func _process(_delta: float) -> bool:
-	if shot_index == -1:
-		wait += 1
-		if wait < 10:
+	wait += 1
+	if stage == "boot":
+		if main.world == null or not main.world_ready:
 			return false
+		world = main.world
+		camera = Camera3D.new()
+		camera.fov = 75.0
+		camera.near = 0.05
+		camera.far = 400.0
+		root.add_child(camera)
+		camera.current = true
 		_plan_shots()
+		stage = "shoot"
 		shot_index = 0
 		_place(shots[0])
 		wait = 0
 		return false
-	wait += 1
-	if wait < SETTLE_FRAMES:
+	var shot: Dictionary = shots[shot_index]
+	if wait < SETTLE_FRAMES or not world.is_area_loaded(Vector2(shot.from.x, shot.from.z), 150.0):
 		return false
 	var image := root.get_texture().get_image()
-	var path := "res://shots/%02d_%s.png" % [shot_index, shots[shot_index].name]
+	var path := "res://shots/%02d_%s.png" % [shot_index, shot.name]
 	image.save_png(ProjectSettings.globalize_path(path))
 	print("saved ", path)
 	shot_index += 1
@@ -44,46 +68,43 @@ func _process(_delta: float) -> bool:
 
 
 func _place(shot: Dictionary) -> void:
-	# the player stands where the camera is too, so the game knows when you are indoors (the fog fades there)
-	main.rig.global_position = Vector3(shot.from.x, main.rig.global_position.y, shot.from.z)
+	# the player stands where the camera is too, so the world streams around it and knows when you are indoors (the fog fades there)
+	main.rig.global_position = Vector3(shot.from.x, shot.from.y - 1.65, shot.from.z)
 	camera.global_position = shot.from
 	camera.look_at(shot.to, Vector3.UP)
 
 
+func _ground(x: float, z: float) -> float:
+	return world.plan.terrain.height(x, z)
+
+
+func _eye(x: float, z: float, lift: float = 1.65) -> Vector3:
+	return Vector3(x, _ground(x, z) + lift, z)
+
+
+func _add(name: String, from: Vector3, to: Vector3) -> void:
+	if only.is_empty() or name in only:
+		shots.append({"name": name, "from": from, "to": to})
+
+
 func _plan_shots() -> void:
-	camera = Camera3D.new()
-	camera.fov = 75.0
-	camera.near = 0.05
-	camera.far = 400.0
-	root.add_child(camera)
-	camera.current = true
-	var street: Node3D = main.get_node("Street")
-	var lots: Array = street.data.lots
-	shots.append({"name": "street_start", "from": Vector3(-70, 1.65, 1.5), "to": Vector3(-40, 1.4, 1.5)})
-	shots.append({"name": "street_middle", "from": Vector3(-10, 1.65, -2.5), "to": Vector3(10, 1.2, -8)})
-	# the wildest lot: ivy and long grass
-	for wild: Dictionary in lots:
-		if int(wild.get("overgrowth", 0)) == 2:
-			var wv: Dictionary = street.variants[int(wild.variant)]
-			var wt := Transform3D(Basis(Vector3.UP, PI if int(wild.side) > 0 else 0.0), Vector3(wild.house.x, 0.0, wild.house.z))
-			shots.append({"name": "overgrown", "from": wt * Vector3(float(wv.door_x) + 5.0, 1.65, 8.0), "to": wt * Vector3(float(wv.door_x) - 2.0, 1.2, -2.0)})
-			break
-	# the first house on the north side: from its front lawn, then inside
-	var lot: Dictionary = lots[0]
-	var house: Node3D = street.get_node(NodePath(_house_name(street, 0)))
-	var variant: Dictionary = street.variants[int(lot.variant)]
-	var t := house.global_transform
-	var door_x: float = variant.door_x
-	var living_dir := 1.0 if variant.mirrored else -1.0          # the living room is on this side of the hall
-	shots.append({"name": "house_front", "from": t * Vector3(door_x - 4.0, 1.65, 9.0), "to": t * Vector3(door_x, 2.0, -3.0)})
-	# inside: the hall runs back from the front door; the living room and kitchen are on one side, the bedrooms on the other
-	var L := living_dir
-	shots.append({"name": "hall", "from": t * Vector3(door_x, 1.65, -0.8), "to": t * Vector3(door_x, 1.3, -8.0)})
-	shots.append({"name": "living_room", "from": t * Vector3(door_x + L * 4.6, 1.65, -5.6), "to": t * Vector3(door_x + L * 1.0, 1.0, -0.8)})
-	shots.append({"name": "kitchen", "from": t * Vector3(door_x + L * 0.2, 1.65, -6.6), "to": t * Vector3(door_x + L * 4.5, 0.9, -10.0)})
-	shots.append({"name": "bedroom", "from": t * Vector3(door_x - L * 1.0, 1.65, -0.9), "to": t * Vector3(door_x - L * 6.0, 0.7, -3.0)})
-
-
-func _house_name(street: Node3D, index: int) -> String:
-	var houses := street.find_children("House*", "Node3D", false, false)
-	return String(houses[index].name)
+	var plan := world.plan
+	_add("street_start", _eye(-70, 1.5), _eye(-40, 1.5, 1.4))
+	_add("street_middle", _eye(-10, -2.5), _eye(10, -8, 1.2))
+	# a house near the start: from its lawn, then inside
+	var lot: Dictionary = {}
+	var best := 1e9
+	for l: Dictionary in plan.lots:
+		if l.building == "":
+			continue
+		var d := (l.origin as Vector2).distance_to(Vector2(-30, -25))
+		if d < best:
+			best = d
+			lot = l
+	if not lot.is_empty():
+		var o: Vector2 = lot.origin
+		var t := Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(o.x, float(lot.h), o.y))
+		var door_x: float = lot.door_x
+		_add("house_front", t * Vector3(door_x - 4.0, 1.65, 9.0), t * Vector3(door_x, 2.0, -3.0))
+		_add("hall", t * Vector3(door_x, 1.65, -0.8), t * Vector3(door_x, 1.3, -8.0))
+	_add("aerial_suburb", Vector3(-60, 70, 90), Vector3(-60, 0, -10))

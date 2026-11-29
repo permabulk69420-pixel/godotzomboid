@@ -1,0 +1,527 @@
+# Turns the plan into the contents of one 64 m chunk, as plain data: merged geometry per material, MultiMesh buffers, collision shapes and
+# the list of nodes the main thread has to make. It reads the plan and kits and touches no node and no rendering-server resource, so any
+# number of chunks can be built at once on worker threads.
+#
+# What a chunk holds (see build()):
+#   ground    batches that are the land itself: terrain, road surfaces, driveways          (never cast shadows, drawn at every distance)
+#   arch      batches of buildings, fences and trees merged into the chunk                  (cast shadows when near)
+#   props     small things: lamps, bins, signs                                              (only drawn when fairly near)
+#   mms       MultiMesh buffers: trees, grass                                              (trees at every distance, grass only near)
+#   interiors / occluders / solid / walk / ground_walk / heightmap: what the main thread needs for rooms, culling and collision
+class_name ChunkBuilder
+extends RefCounted
+
+const CS := WorldPlan.CHUNK
+const CELLS := 32                         # terrain cells per chunk side (2 m)
+const GROUND_KEYS := ["lawn", "asphalt", "asphalt_marked", "concrete", "paving", "gravel", "dirt", "driveway"]
+const NO_SHADOW_KEYS := ["glass", "ivy"]
+
+var plan: WorldPlan
+var _shapes: Dictionary = {}              # reused simple collision shapes, by size
+
+
+func _init(world_plan: WorldPlan) -> void:
+	plan = world_plan
+
+
+# Every fixed colour the builder paints with, registered up front (the palette is frozen before worker threads start).
+static func register_palette() -> void:
+	for c in [Color(0.30, 0.31, 0.32), Color(0.9, 0.85, 0.7), Color(0.62, 0.50, 0.38), Color(0.16, 0.30, 0.18), Color(0.55, 0.12, 0.10)]:
+		TintPalette.index_of(c)
+
+
+# ---- one chunk ---------------------------------------------------------------------------------------------------------------------
+
+func build(c: Vector2i) -> Dictionary:
+	var t0 := Time.get_ticks_usec()
+	var out := {"c": c, "ground": {}, "arch": {}, "props": {}, "mms": [], "interiors": [], "occluders": [], "quad_occluders": [],
+		"solid": [], "walk": [], "ground_walk": PackedVector3Array(), "heightmap": PackedFloat32Array(), "stats": {}}
+	var ground: Dictionary = out.ground
+	var items: Dictionary = plan.chunk_items.get(c, {"road_ranges": [], "nodes": [], "lots": [], "sites": []})
+	var mm := {}                           # tree kind -> Array of Transform3D, "grass" -> Array
+	_terrain(c, out)
+	_roads(c, out, items)
+	var lots: Array = items.lots
+	for id: int in lots:
+		_lot(plan.lots[id], out, mm)
+	_road_props(c, out, items, mm)
+	_finish_mms(mm, out)
+	var tris := 0
+	for group: String in ["ground", "arch", "props"]:
+		for key: String in out[group]:
+			tris += (out[group][key] as MeshBatch).triangle_count()
+	out.stats = {"build_ms": (Time.get_ticks_usec() - t0) / 1000.0, "triangles": tris, "lots": lots.size()}
+	return out
+
+
+func _batch(group: Dictionary, key: String) -> MeshBatch:
+	if not group.has(key):
+		group[key] = MeshBatch.new()
+	return group[key]
+
+
+# ---- the land ------------------------------------------------------------------------------------------------------------------------
+
+func _terrain(c: Vector2i, out: Dictionary) -> void:
+	var x0 := c.x * CS
+	var z0 := c.y * CS
+	var n := CELLS + 1
+	var step := CS / CELLS
+	# heights with a one-cell margin all round, so the normals at the chunk's edge are computed from the neighbours' ground (no seams)
+	var m := n + 2
+	var h := PackedFloat32Array()
+	h.resize(m * m)
+	for j in m:
+		for i in m:
+			h[j * m + i] = plan.terrain.height(x0 + (i - 1) * step, z0 + (j - 1) * step)
+	var b := _batch(out.ground, "lawn")
+	var base := b.vertex_count()
+	var map := PackedFloat32Array()
+	map.resize(n * n)
+	for j in n:
+		for i in n:
+			var k := (j + 1) * m + (i + 1)
+			var x := x0 + i * step
+			var z := z0 + j * step
+			var nrm := Vector3(h[k - 1] - h[k + 1], 2.0 * step, h[k - m] - h[k + m]).normalized()
+			var wild := plan.terrain.wildness(x, z)
+			b.vertex(Vector3(x, h[k], z), nrm, Vector2(x, z), plan.terrain.lawn_colour(x, z, wild))
+			map[j * n + i] = h[k]
+	for j in CELLS:
+		for i in CELLS:
+			var a := base + j * n + i
+			if (i + j) % 2 == 0:
+				b.tri_facing(a, a + 1, a + n + 1, Vector3.UP)
+				b.tri_facing(a, a + n + 1, a + n, Vector3.UP)
+			else:
+				b.tri_facing(a, a + 1, a + n, Vector3.UP)
+				b.tri_facing(a + 1, a + n + 1, a + n, Vector3.UP)
+	out.heightmap = map
+
+
+# ---- roads ---------------------------------------------------------------------------------------------------------------------------
+
+func _painter(surface: String, p: Vector3) -> Color:
+	if surface == "verge":
+		return plan.terrain.lawn_colour(p.x, p.z, plan.terrain.wildness(p.x, p.z))
+	return Color.WHITE
+
+
+func _roads(_c: Vector2i, out: Dictionary, items: Dictionary) -> void:
+	var road_batches := {}
+	var painter := Callable(self, "_painter")
+	for range_info: Array in items.road_ranges:
+		plan.net.emit_road(road_batches, range_info[0], range_info[1], range_info[2], painter)
+	for nid: int in items.nodes:
+		plan.net.emit_node(road_batches, nid, painter)
+	var faces := PackedVector3Array()
+	for key: String in road_batches:
+		var rb: MeshBatch = road_batches[key]
+		faces.append_array(rb.walkable_faces())
+		_batch(out.ground, key).append_batch(rb)
+	out.ground_walk = faces
+
+
+# Street lamps along the roads, shade trees in the verges, weeds along the kerbs: all placed by walking along each road from its start,
+# so every chunk agrees on what stands where without having to ask its neighbours.
+func _road_props(_c: Vector2i, out: Dictionary, items: Dictionary, mm: Dictionary) -> void:
+	var props := _batch(out.props, "painted")
+	var lamp_tint := TintPalette.index_of(Color(0.30, 0.31, 0.32))
+	var head_tint := TintPalette.index_of(Color(0.9, 0.85, 0.7))
+	for range_info: Array in items.road_ranges:
+		var r: Dictionary = plan.net.roads[range_info[0]]
+		var profile: Dictionary = RoadProfiles.PROFILES[r.kind]
+		var secs: PackedFloat32Array = r.sec_s
+		var s_lo: float = secs[range_info[1]]
+		var s_hi: float = secs[range_info[2]]
+		var side: Array = profile.side
+		var verge_mid: float = (float(side[2][0]) + float(side[3][0])) * 0.5
+		var lamp_gap: float = profile.lamp_gap
+		if lamp_gap > 0.0:
+			var i := 0
+			while true:
+				var s := lamp_gap * (0.5 + i)
+				i += 1
+				if s >= s_hi:
+					break
+				if s < s_lo or s < float(r.trim[0]) + 4.0 or s > float(r.len) - float(r.trim[1]) - 4.0:
+					continue
+				var dir_side := 1.0 if i % 2 == 0 else -1.0
+				var p := Geo.point_at(r.pts, r.cum, s)
+				var t := Geo.tangent_at(r.pts, r.cum, s, 2.0)
+				var nrm := Geo.left_of(t) * dir_side
+				var base_pos := p + nrm * verge_mid
+				var y := plan.net.height_at(r.id, s) + float(side[3][1])
+				_lamp(out, props, base_pos, y, -nrm, lamp_tint, head_tint)
+		if profile.trees:
+			var s := 8.0
+			var k := 0
+			while s < s_hi:
+				k += 1
+				var gap := 11.0 + 4.5 * Geo.hash01(r.id, k, plan.seed_value)
+				if s >= s_lo and s > float(r.trim[0]) + 6.0 and s < float(r.len) - float(r.trim[1]) - 6.0:
+					var dir_side := 1.0 if Geo.hash01(r.id, k, 7) < 0.5 else -1.0
+					var p := Geo.point_at(r.pts, r.cum, s)
+					var t := Geo.tangent_at(r.pts, r.cum, s, 2.0)
+					var pos := p + Geo.left_of(t) * dir_side * verge_mid
+					if not plan.occ.has(pos.x, pos.y, OccGrid.PAVED) and _street_tree_clear(pos, r, s):
+						var roll := Geo.hash01(r.id, k, 11)
+						var kind := "dead_a" if roll < 0.1 else ("street_a" if roll < 0.55 else "street_b")
+						_add_tree(out, mm, kind, Vector3(pos.x, plan.net.height_at(r.id, s) + float(side[3][1]), pos.y), Geo.hash01(r.id, k, 13) * TAU,
+							0.85 + 0.3 * Geo.hash01(r.id, k, 17))
+				s += gap
+		# weeds along the kerb and footpath edges
+		var w := s_lo
+		var wk := 0
+		while w < s_hi:
+			wk += 1
+			var rr := Geo.hash01(r.id, wk, 31)
+			var count := 1 + int(Geo.hash01(r.id, wk, 37) * 3.0)
+			var p := Geo.point_at(r.pts, r.cum, w)
+			var t := Geo.tangent_at(r.pts, r.cum, w, 2.0)
+			var lat: float = float(side[1][0]) + 0.1 if rr < 0.4 else (float(side[3][0]) + 0.05 if rr < 0.7 else float(side[4][0]) - 0.05)
+			for q in count:
+				var sd := 1.0 if Geo.hash01(r.id, wk, 41 + q) < 0.5 else -1.0
+				var pos := p + Geo.left_of(t) * sd * lat + t * (Geo.hash01(r.id, wk, 43 + q) - 0.5) * 0.8
+				if float(profile.corridor) > 3.0:
+					_add_grass(mm, Vector3(pos.x, plan.net.height_at(r.id, w) + float(side[3][1]), pos.y), 0.3 + 0.3 * Geo.hash01(r.id, wk, 47 + q), Geo.hash01(r.id, wk, 53 + q) * TAU)
+			w += 2.0 + 5.0 * Geo.hash01(r.id, wk, 59)
+
+
+func _street_tree_clear(pos: Vector2, road: Dictionary, s: float) -> bool:
+	var profile: Dictionary = RoadProfiles.PROFILES[road.kind]
+	if profile.lamp_gap > 0.0:
+		var near := fposmod(s, float(profile.lamp_gap))
+		var d := minf(absf(near - float(profile.lamp_gap) * 0.5), 99.0)
+		if d < 3.5:
+			return false
+	return true
+
+
+func _lamp(out: Dictionary, props: MeshBatch, base_pos: Vector2, y: float, toward_road: Vector2, pole_tint: int, head_tint: int) -> void:
+	var yaw := atan2(-toward_road.y, toward_road.x)
+	var along := Vector3(toward_road.x, 0.0, toward_road.y)
+	props.add_box(Vector3(base_pos.x, y + 3.5, base_pos.y), Vector3(0.14, 7.0, 0.14), 0.0, Color.WHITE, pole_tint)
+	props.add_box(Vector3(base_pos.x, y + 6.95, base_pos.y) + along * 0.7, Vector3(1.4, 0.08, 0.08), yaw, Color.WHITE, pole_tint)
+	props.add_box(Vector3(base_pos.x, y + 6.85, base_pos.y) + along * 1.3, Vector3(0.5, 0.14, 0.28), yaw, Color.WHITE, head_tint)
+	out.solid.append({"shape": _box_shape(Vector3(0.14, 7.0, 0.14)), "xf": Transform3D(Basis(), Vector3(base_pos.x, y + 3.5, base_pos.y))})
+
+
+# ---- one lot -------------------------------------------------------------------------------------------------------------------------
+
+func _lot(lot: Dictionary, out: Dictionary, mm: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = plan.seed_value * 100003 + int(lot.id) * 7919
+	var key: String = lot.building
+	if key != "":
+		_building(lot, out, rng)
+		_yard(lot, out, mm, rng)
+	else:
+		_empty_lot(lot, out, mm, rng)
+
+
+func _building(lot: Dictionary, out: Dictionary, rng: RandomNumberGenerator) -> void:
+	var kit := BuildingKit.get_kit(lot.building)
+	if kit.is_empty():
+		return
+	var origin: Vector2 = lot.origin
+	var h: float = lot.h
+	var xf := Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(origin.x, h, origin.y))
+	var style: Dictionary = lot.style
+	var arch: Dictionary = out.arch
+	for surface: String in kit.ext:
+		var bkey := "painted"
+		var tint := 0
+		match surface:
+			"ext_wall":
+				bkey = "tex:" + String(style.wall)
+				tint = style.i_wall
+			"roof":
+				bkey = "tex:" + String(kit.entry.get("roof", "shingles"))
+				tint = style.i_roof
+			"trim":
+				tint = style.i_trim
+			"porch":
+				bkey = "tex:footpath"
+			"garage_door":
+				tint = style.i_garage
+			"door":
+				tint = style.i_door
+		_batch(arch, bkey).append_mesh(kit.ext[surface], xf, tint)
+	for surface: String in kit.glass:
+		_batch(arch, "glass").append_mesh(kit.glass[surface], xf, 0)
+	if kit.interior != null:
+		out.interiors.append({"key": lot.building, "xf": xf, "style": style})
+	if kit.occluder != null:
+		out.occluders.append({"occluder": kit.occluder, "xf": xf})
+	if kit.solid != null:
+		out.solid.append({"shape": kit.solid, "xf": xf})
+	if kit.walk != null:
+		out.walk.append({"shape": kit.walk, "xf": xf})
+	# the driveway and the path to the door
+	var ground: Dictionary = out.ground
+	var out_dir: Vector2 = -(lot.face as Vector2)
+	var xaxis: Vector2 = lot.xaxis
+	var front_pt: Vector2 = origin + (lot.face as Vector2) * float(lot.setback)
+	var drive: Dictionary = lot.drive
+	if not drive.is_empty():
+		var dc: Vector2 = front_pt + xaxis * float(drive.x)
+		_flat_rect(ground, "driveway", dc, xaxis, float(drive.width) * 0.5, float(drive.length), out_dir, h + 0.035)
+	if float(lot.path_len) > 0.5:
+		var door_c: Vector2 = front_pt + xaxis * float(lot.door_x)
+		_flat_rect(ground, "concrete", door_c, xaxis, 0.6, float(lot.path_len), out_dir, h + 0.03)
+	# fences
+	var fence_tint := TintPalette.index_of(Color(0.62, 0.50, 0.38))
+	for f: Array in lot.get("fence", []):
+		_fence(out, f[0], f[1], h, fence_tint)
+	# the bin
+	if lot.has("bin"):
+		var bp: Vector2 = lot.bin
+		var props := _batch(out.props, "painted")
+		props.add_box(Vector3(bp.x, h + 0.52, bp.y), Vector3(0.58, 1.0, 0.72), float(lot.yaw), Color.WHITE, TintPalette.index_of(Color(0.16, 0.30, 0.18)))
+		props.add_box(Vector3(bp.x, h + 1.05, bp.y), Vector3(0.62, 0.06, 0.76), float(lot.yaw), Color.WHITE, TintPalette.index_of(Color(0.55, 0.12, 0.10)))
+		out.solid.append({"shape": _box_shape(Vector3(0.58, 1.0, 0.72)), "xf": Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(bp.x, h + 0.52, bp.y))})
+
+
+# A flat rectangle of ground-level paving: centred on `centre` across `axis` (half width hw), running `length` metres in `dir`.
+func _flat_rect(group: Dictionary, key: String, centre: Vector2, axis: Vector2, hw: float, length: float, dir: Vector2, y: float) -> void:
+	var b := _batch(group, key)
+	var a0 := centre - axis * hw
+	var a1 := centre + axis * hw
+	var b0 := a0 + dir * length
+	var b1 := a1 + dir * length
+	var p := [Vector3(a0.x, y, a0.y), Vector3(a1.x, y, a1.y), Vector3(b1.x, y, b1.y), Vector3(b0.x, y, b0.y)]
+	var uvs := [Vector2(-hw, 0.0), Vector2(hw, 0.0), Vector2(hw, length), Vector2(-hw, length)]
+	b.add_quad(p, Vector3.UP, uvs)
+
+
+func _fence(out: Dictionary, a: Vector2, b: Vector2, h: float, tint: int) -> void:
+	var d := b - a
+	var length := d.length()
+	if length < 0.5:
+		return
+	var mid := (a + b) * 0.5
+	var yaw := atan2(-d.y, d.x)
+	var batch := _batch(out.arch, "tex:siding")
+	var y_mid := h + 0.75
+	batch.add_box(Vector3(mid.x, y_mid, mid.y), Vector3(length, 2.1, 0.09), yaw, Color.WHITE, tint)
+	out.solid.append({"shape": _box_shape(Vector3(length, 2.1, 0.09)), "xf": Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, y_mid, mid.y))})
+	out.quad_occluders.append({"size": Vector2(length, 1.8), "xf": Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, h + 0.9, mid.y))})
+
+
+# ---- vegetation ----------------------------------------------------------------------------------------------------------------------
+
+func _empty_lot(lot: Dictionary, out: Dictionary, mm: Dictionary, rng: RandomNumberGenerator) -> void:
+	var quad: PackedVector2Array = lot.quad
+	for k in rng.randi_range(2, 5):
+		var p := _in_quad(quad, rng.randf_range(0.1, 0.9), rng.randf_range(0.1, 0.9))
+		var kind := "shade_a" if rng.randf() < 0.3 else ("shade_b" if rng.randf() < 0.4 else "street_b")
+		_add_tree(out, mm, kind, Vector3(p.x, plan.terrain.height(p.x, p.y), p.y), rng.randf() * TAU, rng.randf_range(0.8, 1.15))
+	for k in rng.randi_range(14, 30):
+		var p := _in_quad(quad, rng.randf(), rng.randf())
+		_add_grass(mm, Vector3(p.x, plan.terrain.height(p.x, p.y), p.y), rng.randf_range(0.7, 1.3), rng.randf() * TAU)
+
+
+static func _in_quad(q: PackedVector2Array, s: float, t: float) -> Vector2:
+	return q[0].lerp(q[1], s).lerp(q[3].lerp(q[2], s), t)
+
+
+func _yard(lot: Dictionary, out: Dictionary, mm: Dictionary, rng: RandomNumberGenerator) -> void:
+	var entry := BuildingCatalog.get_entry(lot.building)
+	var origin: Vector2 = lot.origin
+	var xaxis: Vector2 = lot.xaxis
+	var face: Vector2 = lot.face
+	var out_dir := -face
+	var setback: float = lot.setback
+	var depth: float = lot.depth
+	var quad: PackedVector2Array = lot.quad
+	var level: int = lot.get("overgrowth", 0)
+	var min_x: float = entry.min_x
+	var max_x: float = entry.max_x
+	var door_u: float = float(lot.door_x)
+	var drive: Dictionary = lot.drive
+	var fp: Dictionary = lot.footprint
+	var u_lo := 1e9
+	var u_hi := -1e9
+	for q in quad:
+		var u := (q - origin).dot(xaxis)
+		u_lo = minf(u_lo, u)
+		u_hi = maxf(u_hi, u)
+	var front_house_v := setback - maxf(float(entry.max_z), 0.0)      # where the porch begins, measured from the front edge
+	var back_house_v := setback - float(entry.min_z)
+	# a tree in the front yard
+	if rng.randf() < 0.55 and front_house_v > 6.0:
+		for attempt in 8:
+			var u := rng.randf_range(u_lo + 2.5, u_hi - 2.5)
+			var v := rng.randf_range(2.5, front_house_v - 3.5)
+			if not drive.is_empty() and absf(u - float(drive.x)) < float(drive.width) * 0.5 + 2.5:
+				continue
+			if absf(u - door_u) < 3.0:
+				continue
+			var p := origin + xaxis * u + out_dir * (v - setback)
+			var kind := "shade_b" if rng.randf() < 0.3 else ("street_a" if rng.randf() < 0.5 else "street_b")
+			_add_tree(out, mm, kind, Vector3(p.x, plan.terrain.height(p.x, p.y), p.y), rng.randf() * TAU, rng.randf_range(0.85, 1.15))
+			break
+	# one or two in the back yard
+	for k in rng.randi_range(1, 2):
+		var lo_v := back_house_v + 4.0
+		var hi_v := depth - 3.0
+		if lo_v >= hi_v:
+			break
+		var p := origin + xaxis * rng.randf_range(u_lo + 3.0, u_hi - 3.0) + out_dir * (rng.randf_range(lo_v, hi_v) - setback)
+		var kind := ("shade_a" if rng.randf() < 0.5 else "shade_b") if rng.randf() < 0.6 else "street_a"
+		_add_tree(out, mm, kind, Vector3(p.x, plan.terrain.height(p.x, p.y), p.y), rng.randf() * TAU, rng.randf_range(0.85, 1.15))
+	# bushes along the front of the house
+	var bush_batch := _batch(out.arch, "foliage_tree")
+	for k in rng.randi_range(2, 4):
+		var u := rng.randf_range(min_x + 0.8, max_x - 0.8) if entry.get("garage") == null else rng.randf_range(min_x + 0.8, min_x + float(entry.width) - 0.8)
+		if absf(u - door_u) < 2.4:
+			continue
+		var p := origin + xaxis * u + face * 1.0                       # a metre in front of the wall
+		var kind := "bush_a" if rng.randf() < 0.6 else "bush_b"
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.15)), Vector3(p.x, plan.terrain.height(p.x, p.y), p.y))
+		bush_batch.append_mesh(TreeKit.packed[kind], xf, 0)
+	# long grass, thicker the wilder the yard
+	var patches: int = [1, 7, 22][level]
+	for pi in patches:
+		var cu := rng.randf_range(u_lo + 0.5, u_hi - 0.5)
+		var cv := rng.randf_range(0.5, depth - 0.5)
+		var radius := rng.randf_range(0.8, 2.2) * (1.0 + 0.3 * level)
+		for k in rng.randi_range(8, 18):
+			var u := cu + rng.randf_range(-radius, radius)
+			var v := cv + rng.randf_range(-radius, radius)
+			if v < 0.2 or v > depth - 0.2:
+				continue
+			if not drive.is_empty() and absf(u - float(drive.x)) < float(drive.width) * 0.5 + 0.2 and v < setback + float(drive.length) - setback + 0.5:
+				continue
+			if absf(u - door_u) < 0.9 and v < front_house_v:
+				continue
+			var fp_u: float = ((fp.centre as Vector2) - origin).dot(xaxis)
+			var inside_house := absf(u - fp_u) < float(fp.hw) + 0.2 and v > front_house_v - 0.2 and v < back_house_v + 0.2
+			if inside_house:
+				continue
+			var p := origin + xaxis * u + out_dir * (v - setback)
+			var edge := 1.0 - Vector2(u - cu, v - cv).length() / (radius * 1.42)
+			_add_grass(mm, Vector3(p.x, plan.terrain.height(p.x, p.y), p.y), rng.randf_range(0.6, 1.0) * (0.7 + 0.6 * edge) * (1.0 + 0.2 * level), rng.randf() * TAU)
+	# ivy on the walls of neglected houses
+	if level > 0 and entry.has("width"):
+		_ivy(lot, out, entry, rng, level)
+
+
+func _ivy(lot: Dictionary, out: Dictionary, entry: Dictionary, rng: RandomNumberGenerator, level: int) -> void:
+	var b := _batch(out.arch, "ivy")
+	var origin: Vector2 = lot.origin
+	var xf := Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(origin.x, float(lot.h), origin.y))
+	var half_w: float = float(entry.width) * 0.5
+	var depth: float = entry.depth
+	var door_x: float = entry.door_x
+	var garage_side := 0.0
+	if entry.get("garage") != null:
+		garage_side = signf(float((entry.garage as Dictionary).door_x))
+	for k in [0, rng.randi_range(1, 3), rng.randi_range(3, 6)][level]:
+		var wall: String = ["front", "front", "left", "right"][rng.randi_range(0, 3)]
+		if (wall == "left" and garage_side < 0.0) or (wall == "right" and garage_side > 0.0):
+			wall = "front"
+		var width := rng.randf_range(0.8, 2.2)
+		var at: float
+		if wall == "front":
+			at = rng.randf_range(-half_w + width * 0.5, half_w - width * 0.5)
+			if absf(at - door_x) < 0.6 + width * 0.5:
+				continue
+		else:
+			at = rng.randf_range(width * 0.5 + 0.3, depth - width * 0.5 - 0.3)
+		var height := rng.randf_range(1.4, 2.9) if level == 1 else rng.randf_range(2.2, 2.95)
+		var origin_l: Vector3
+		var across: Vector3
+		var outv: Vector3
+		if wall == "front":
+			origin_l = Vector3(at, 0.0, 0.03)
+			across = Vector3.RIGHT
+			outv = Vector3.BACK
+		elif wall == "left":
+			origin_l = Vector3(-half_w - 0.03, 0.0, -at)
+			across = Vector3.FORWARD
+			outv = Vector3.LEFT
+		else:
+			origin_l = Vector3(half_w + 0.03, 0.0, -at)
+			across = Vector3.BACK
+			outv = Vector3.RIGHT
+		for strip in rng.randi_range(2, 4):
+			var w := width * rng.randf_range(0.45, 0.8)
+			var hh := height * rng.randf_range(0.6, 1.0)
+			var centre := origin_l + across * rng.randf_range(-width * 0.3, width * 0.3) + outv * (0.01 * strip)
+			var lean := across * rng.randf_range(-0.25, 0.25) * hh / 2.5
+			var bl := centre - across * w * 0.5
+			var br := centre + across * w * 0.5
+			var tl := bl + Vector3.UP * hh + lean
+			var tr := br + Vector3.UP * hh + lean
+			var corners := [xf * tl, xf * tr, xf * br, xf * bl]
+			var n := xf.basis * outv
+			var shades := [1.0, 1.0, 0.65, 0.65]
+			var base := b.vertex_count()
+			var uvs := [Vector2(0, -hh), Vector2(1, -hh), Vector2(1, 0), Vector2(0, 0)]
+			for i in 4:
+				b.vertex(corners[i], n, uvs[i], Color(shades[i], shades[i], shades[i]), 0, 1.0)
+			b.quad_facing(base, base + 1, base + 2, base + 3, n)
+			b.quad_facing(base, base + 3, base + 2, base + 1, -n)       # seen from behind too
+
+
+func _add_tree(out: Dictionary, mm: Dictionary, kind: String, pos: Vector3, yaw: float, scale: float) -> void:
+	if not mm.has(kind):
+		mm[kind] = []
+	(mm[kind] as Array).append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale), pos))
+	var info: Dictionary = TreeKit.info.get(kind, {})
+	var radius: float = float(info.get("trunk_radius", 0.0)) * scale
+	if radius > 0.0:
+		out.solid.append({"shape": _cylinder_shape(radius), "xf": Transform3D(Basis(), pos + Vector3(0, 1.5, 0))})
+
+
+func _add_grass(mm: Dictionary, pos: Vector3, scale: float, yaw: float) -> void:
+	if not mm.has("grass"):
+		mm["grass"] = []
+	(mm["grass"] as Array).append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale), pos))
+
+
+func _finish_mms(mm: Dictionary, out: Dictionary) -> void:
+	for name: String in mm:
+		var list: Array = mm[name]
+		var buf := PackedFloat32Array()
+		buf.resize(list.size() * 12)
+		for i in list.size():
+			var t: Transform3D = list[i]
+			var o := i * 12
+			buf[o] = t.basis.x.x
+			buf[o + 1] = t.basis.y.x
+			buf[o + 2] = t.basis.z.x
+			buf[o + 3] = t.origin.x
+			buf[o + 4] = t.basis.x.y
+			buf[o + 5] = t.basis.y.y
+			buf[o + 6] = t.basis.z.y
+			buf[o + 7] = t.origin.y
+			buf[o + 8] = t.basis.x.z
+			buf[o + 9] = t.basis.y.z
+			buf[o + 10] = t.basis.z.z
+			buf[o + 11] = t.origin.z
+		out.mms.append({"name": name, "buffer": buf, "count": list.size(), "grass": name == "grass"})
+
+
+# ---- shared collision shapes ---------------------------------------------------------------------------------------------------------
+
+func _box_shape(size: Vector3) -> BoxShape3D:
+	var key := "b%.2f,%.2f,%.2f" % [size.x, size.y, size.z]
+	if not _shapes.has(key):
+		var s := BoxShape3D.new()
+		s.size = size
+		_shapes[key] = s
+	return _shapes[key]
+
+
+func _cylinder_shape(radius: float) -> CylinderShape3D:
+	var r := snappedf(radius, 0.04)
+	var key := "c%.2f" % r
+	if not _shapes.has(key):
+		var s := CylinderShape3D.new()
+		s.radius = r
+		s.height = 3.0
+		_shapes[key] = s
+	return _shapes[key]
