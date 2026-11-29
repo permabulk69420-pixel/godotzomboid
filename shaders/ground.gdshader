@@ -8,14 +8,13 @@ render_mode cull_back;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D orm_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D albedo_tex_b : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex_b : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
 uniform vec2 uv_scale = vec2(1.0, 1.0);        // 1 / tile size in metres
 uniform vec2 uv_scale_b = vec2(1.0, 1.0);
 uniform float normal_strength = 1.0;
-uniform float roughness_mul = 1.0;
+uniform float roughness = 0.92;                // ground is matte; the texture's own roughness is not sampled (one fetch less per pixel)
 
 void fragment() {
 	vec3 tint = texelFetch(palette, ivec2(int(UV2.x + 0.5), 0), 0).rgb;
@@ -26,7 +25,7 @@ void fragment() {
 	vec3 albedo = mix(texture(albedo_tex_b, uvb).rgb, texture(albedo_tex, uv).rgb, wa);
 	vec3 nt = mix(texture(normal_tex_b, uvb).xyz, texture(normal_tex, uv).xyz, wa);
 	ALBEDO = albedo * tint * shade;
-	ROUGHNESS = clamp(texture(orm_tex, uv).g * roughness_mul, 0.04, 1.0);
+	ROUGHNESS = roughness;
 	nt = nt * 2.0 - 1.0;
 	nt.xy *= normal_strength;
 	// normal mapping without precomputed tangents: build the tangent frame from screen-space derivatives (see tinted.gdshader)

@@ -158,8 +158,6 @@ static func ground() -> ShaderMaterial:
 		m.set_shader_parameter("uv_scale" + suffix, Vector2(1.0 / tile_x, 1.0 / tile_y))
 		m.set_shader_parameter("albedo_tex" + suffix, load(ROOT + kind + "/albedo.jpg"))
 		m.set_shader_parameter("normal_tex" + suffix, load(ROOT + kind + "/normal.jpg"))
-		if suffix == "":
-			m.set_shader_parameter("orm_tex", load(ROOT + kind + "/orm.jpg"))
 	_cache["ground"] = m
 	return m
 
