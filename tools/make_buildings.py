@@ -91,11 +91,13 @@ def bathroom(b, level, r):
 
 # ---- blueprints ------------------------------------------------------------------------------------------------------------------------
 
-def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stucco")):
-    """A two-storey suburban house: central hall, living room and kitchen on one side, den on the other, four bedrooms upstairs."""
-    b = Building("twostorey", seed)
+def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stucco"), roof="gable", wx=1.0):
+    """A two-storey suburban house: central hall, living room and kitchen on one side, den on the other, four bedrooms upstairs.
+    wx stretches it sideways (1.0 is 10 m wide, 1.45 a big estate house); roof is "gable" (ridge along x or y) or "hip"."""
+    b = Building("twostorey", seed, cell_scale=1.0 + 0.5 * (wx - 1.0))
     t = T
-    xs = [t, 3.8, 5.4, 6.6, 10.0 - t]          # inner column lines
+    xs = [t, 3.8 * wx, 3.8 * wx + 1.6, 3.8 * wx + 2.8, 3.8 * wx + 2.8 + 3.25 * wx]          # inner column lines
+    W = xs[4] + t
     ys = [t, 4.7, 5.0, 9.5 - t]
     g = b.add_level([
         Room("living", "living", xs[0], ys[0], xs[1], ys[2]),
@@ -135,8 +137,11 @@ def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stu
         for r in lv["rooms"]:
             {"living": lambda: living_room(b, k, r), "kitchen": lambda: kitchen(b, k, r), "bedroom": lambda: bedroom(b, k, r),
              "bath": lambda: bathroom(b, k, r)}.get(r.kind, lambda: None)()
-    porch(b, door_x)
-    b.roof_gable(0.0, 10.0, 0.0, 9.5, b.levels[1]["ceil"], ridge)
+    porch(b, door_x, width=3.4 + 0.5 * (wx - 1.0))
+    if roof == "hip":
+        b.roof_hip(0.0, W, 0.0, 9.5, b.levels[1]["ceil"], pitch=0.4, overhang=0.6)
+    else:
+        b.roof_gable(0.0, W, 0.0, 9.5, b.levels[1]["ceil"], ridge)
     b.facade(1, "S", width=1.2, head=2.0)
     b.roof_kind = "shingles"
     b.walls_allowed = list(cladding)
@@ -798,6 +803,10 @@ def petrol_station(seed, mirror=False, walls=("brick", "stucco", "concrete_wall"
 
 BLUEPRINTS = {
     "twostorey_a": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=11, ridge="x")),
+    "twostorey_b": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=12, ridge="y", wx=1.25), mirror=True),
+    "twostorey_c": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=13, roof="hip", cladding=("brick", "stucco")), mirror=False),
+    "twostorey_d": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=14, ridge="x", wx=1.45, cladding=("brick", "stucco", "siding")), mirror=True),
+    "twostorey_e": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=15, roof="hip", wx=1.3), mirror=True),
     "apartment_a": dict(fn=apartment, type="apartment", kwargs=dict(seed=21, storeys=3, length=22.0)),
     "apartment_b": dict(fn=apartment, type="apartment", kwargs=dict(seed=22, storeys=4, length=24.0, depth=13.0), mirror=True),
     "shop_a": dict(fn=shop, type="shop", kwargs=dict(seed=31, width=7.4)),

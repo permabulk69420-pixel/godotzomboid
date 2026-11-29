@@ -417,16 +417,17 @@ static func _park_paths(plan: WorldPlan) -> void:
 static func _zones() -> Dictionary:
 	var ranch: Array = [["house_0", 1.0], ["house_1", 1.0], ["house_2", 1.0], ["house_3", 1.0], ["house_4", 1.0], ["house_5", 1.0], ["house_6", 1.0], ["house_7", 1.0]]
 	var bungalows: Array = [["bungalow_a", 1.2], ["bungalow_b", 1.2], ["bungalow_c", 1.2]]
+	var two_storey: Array = [["twostorey_a", 1.0], ["twostorey_b", 0.7], ["twostorey_c", 0.9], ["twostorey_e", 0.6]]
 	var commercial := {"fence": false, "side_drive": false, "yard": "paved", "paving": "asphalt", "bays": true}
 	return {
-		"old": {"types": ranch + bungalows + [["twostorey_a", 2.0]], "lot_w": Vector2(17, 26), "setback": Vector2(7, 9.5), "max_depth": 34.0, "gap": 0.04, "wild": Vector3(0.35, 0.45, 0.2)},
-		"cul": {"types": ranch + bungalows + [["twostorey_a", 3.0]], "lot_w": Vector2(21, 29), "setback": Vector2(8, 12), "max_depth": 40.0, "gap": 0.02, "wild": Vector3(0.5, 0.4, 0.1)},
-		"estate": {"types": [["twostorey_a", 1.0]], "lot_w": Vector2(34, 46), "setback": Vector2(16, 26), "max_depth": 64.0, "gap": 0.1, "wild": Vector3(0.3, 0.4, 0.3), "fence": false},
+		"old": {"types": ranch + bungalows + two_storey, "lot_w": Vector2(17, 26), "setback": Vector2(7, 9.5), "max_depth": 34.0, "gap": 0.04, "wild": Vector3(0.35, 0.45, 0.2)},
+		"cul": {"types": ranch + bungalows + two_storey + [["twostorey_d", 0.8]], "lot_w": Vector2(21, 29), "setback": Vector2(8, 12), "max_depth": 40.0, "gap": 0.02, "wild": Vector3(0.5, 0.4, 0.1)},
+		"estate": {"types": [["twostorey_d", 2.0], ["twostorey_b", 1.0], ["twostorey_e", 1.4], ["twostorey_c", 0.8]], "lot_w": Vector2(34, 46), "setback": Vector2(16, 26), "max_depth": 64.0, "gap": 0.1, "wild": Vector3(0.3, 0.4, 0.3), "fence": false},
 		"hill": {"types": [["house_3", 1.0], ["bungalow_b", 1.0], ["cabin_b", 0.6]], "lot_w": Vector2(30, 40), "setback": Vector2(12, 18), "max_depth": 40.0, "gap": 0.7,
 			"wild": Vector3(0.1, 0.4, 0.5), "fence": false,
 			"bulb": {"types": [["church_a", 1.0]], "lot_w": Vector2(18, 22), "setback": Vector2(6, 9), "max_depth": 60.0, "gap": 0.0, "max_count": 1, "fence": false, "side_drive": false,
 				"wild": Vector3(0.2, 0.5, 0.3), "walls": [["siding", 2.0], ["stucco", 1.0], ["brick", 1.0]]}},
-		"farm": {"types": [["twostorey_a", 1.0], ["house_7", 0.8], ["barn_a", 1.5], ["barn_b", 1.2], ["cabin_a", 0.3]], "lot_w": Vector2(40, 64), "setback": Vector2(16, 28),
+		"farm": {"types": [["twostorey_a", 1.0], ["twostorey_c", 0.6], ["house_7", 0.8], ["barn_a", 1.5], ["barn_b", 1.2], ["cabin_a", 0.3]], "lot_w": Vector2(40, 64), "setback": Vector2(16, 28),
 			"max_depth": 80.0, "gap": 0.25, "wild": Vector3(0.1, 0.4, 0.5), "fence": false, "walls": [["siding", 1.0]]},
 		"lake": {"types": [["cabin_a", 2.0], ["cabin_b", 2.0], ["bungalow_b", 0.6]], "lot_w": Vector2(24, 34), "setback": Vector2(10, 16), "max_depth": 60.0, "gap": 0.3,
 			"wild": Vector3(0.2, 0.4, 0.4), "fence": false},
