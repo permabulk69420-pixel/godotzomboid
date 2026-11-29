@@ -91,9 +91,11 @@ sizes and average colours in `materials.json`. All meshes use **UVs in metres**,
 builds the shared materials; `preload_steps()` creates all of them and the world draws each once before play (no shader hitches in play).
 
 ## Performance (measured in the workspace's software renderer: counts are real, frame times are not)
-Budget Kane gave: roughly 1.3-1.8 M triangles on screen, ~400 draw calls. Measured over ~90 viewpoints spread over every road (including alleys,
-the densest places): camera pass **draw calls median 162, p95 244, max 256**; **triangles median 227k, p95 355k, max 499k** (with shadow passes max
-832k); texture memory 126 MB, video 170 MB. The headset has not been tested with this world.
+Budget Kane gave: roughly 1.3-1.8 M triangles on screen, ~400 draw calls. Measured over 67 viewpoints spread over every road (including alleys,
+the densest places): camera pass **draw calls median 142, p95 191, max 213**; **triangles median 211k, p95 408k, max 423k** (with shadow passes max
+710k); texture memory 126 MB, video 179 MB. A second run over 13 chosen places with the final code (downtown Main Street, the strip, industry,
+the school, church hill, a farm; `--only-views --view=name:x,z,dx,dz`) gave at most 177 calls and 339k triangles. The headset has not been tested
+with this world.
 - Draw calls are the constraint: merge per chunk per material, one palette shader, far/near split (two draws per far chunk: land+roads+hulls as one mesh, the trees as one MultiMesh), interiors only within
   32 m, woods as one mesh per chunk, props/wires/markings/bays all in one "painted" mesh per chunk.
 - MSAA 8x, occlusion culling, render scale and the lighting set-up are unchanged from before the world was built.
