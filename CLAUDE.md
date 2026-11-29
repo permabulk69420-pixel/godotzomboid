@@ -42,14 +42,17 @@ signal it can listen to: see "Building a game on this world" below. Keep it that
   geometry budgets, collision, reproducibility, no seams in the ground), `world_stream` (runs the streaming world, jumps around the map,
   rays down and sideways must hit ground, floors and walls), `building_walk` (a body like the player's walks into every kind of building through
   its front door, up its stairs to the top storey, and over its floors: no sealed rooms, no furniture across a doorway), `model_faces` (no prop
-  model is inside out), `warp` (the places list, the menu, and warping puts you down on built ground, looking the right way), `hands`. They take
-  about 6 minutes together.
+  model is inside out), `warp` (the places list, the menu, and warping puts you down on built ground, looking the right way), `sky_cycle` (every
+  hour of the day is a sane, smoothly changing sky and the golden hour is the original look), `hands`. `world_plan` also covers the ponds, the
+  queries a game asks and the hand-edit layer; `world_stream` wades into the lake and two ponds and checks the chunk signals. They take about 7
+  minutes together.
 - Keep notes and scratch files out of the repo. No README files.
 
 ## The world
 **1280 x 1280 m (+-640), seed-generated, streamed in 64 m chunks.** Everything is built from a seed: `WorldPlan.generate(seed)` makes plain
 data (terrain, roads, lots, props); `ChunkBuilder.build(chunk, part)` turns the plan into one chunk's meshes and shapes; `World` streams
-chunks around the player. Hand edits will go in a separate override layer on top of the generated data, so regenerating never loses them.
+chunks around the player. Hand edits live in a separate layer on top of the generated data (`assets/world/overrides.json`, optional: props to
+add or remove, extra named places; see `scripts/world/overrides.gd`), so regenerating never loses them.
 
 Code (`scripts/world/`):
 - `geo`, `road_profiles`, `road_net` — curved roads from profiles (centre line + six-point cross-section: carriageway, kerb, verge, footpath),
@@ -117,6 +120,9 @@ round, usually the camera); `world.plan` is a `WorldPlan`, the same for the same
   the group `house_floor`. The player here follows the walk layer with a ray and slides along the solid layer (see `scripts/main.gd`).
 - **Fast travel**: `Warp` (scripts/warp.gd) lists `plan.places`, fades, puts the player down on safe ground facing the place and waits for the ground:
   `warp.warp_to("downtown")`, signals `moved` and `arrived`. Y on the left controller (T on a keyboard) opens its menu.
+- **Dressing the world without code**: `assets/world/overrides.json` adds or removes props and adds places (format in `scripts/world/overrides.gd`).
+- **Time of day**: `SkyCycle` (scripts/sky_cycle.gd) lights the same scene for any hour; `main.set_hour(h)`; X on the left controller (N on a keyboard) steps
+  through sunrise, morning, noon, golden hour (the default), dusk and night. It changes only light colours and the sun's direction, so it costs nothing.
 - **Changing the world**: the layout is authored in `scripts/world/districts.gd` (roads, zones, `DISTRICTS`, `PONDS`, landmarks); new buildings are
   blueprints in `tools/make_buildings.py`; new props are functions in `tools/make_props.py` plus a rule in `prop_placer.gd`; a different `seed`
   changes the lots, props, trees and details but not the authored layout.
@@ -138,8 +144,8 @@ with this world.
 - **Props by rules**; **streaming in chunks**; **shared materials**; **overgrowth is expensive** (alpha overdraw on Quest): mostly mesh foliage and
   vines, grass cards only near the player (near chunks only), no transparency elsewhere.
 - Roads are data with profiles, so a new kind of road is one entry in `road_profiles.gd`. Lots follow curved roads and fan round cul-de-sacs.
-- **Open question: day/night vs baked lighting.** Options: real-time sun + baked AO only; blend a few baked lighting states; or fixed time per
-  area or session. Test before committing.
+- **Day/night**: real-time sun + baked AO only (the AO is time-independent), which is what `SkyCycle` does; the game still starts in the golden hour.
+  Open: how dark the nights should be, and lit windows and street lamps at night (not built; a game can add its own lights).
 - **Fog** fades to zero when the player stands on a house floor (group `house_floor`); it hazed interiors. The sky's ground colour matches the fog so
   the land fades into haze past the last far chunk. Invisible walls close the map edge.
 

@@ -49,8 +49,11 @@ func generate(world_seed: int = 1) -> WorldPlan:
 	Districts.build_all(self)
 	terrain.build_index()
 	PropPlacer.place_all(self)
+	var overrides := Overrides.load_file()                  # hand edits (assets/world/overrides.json), if there are any
+	Overrides.apply_props(self, overrides)
 	_index_chunks()
 	Places.build(self)
+	Overrides.apply_places(self, overrides)
 	stats = {"ms": Time.get_ticks_msec() - t0, "roads": net.roads.size(), "nodes": net.nodes.size(), "lots": lots.size(),
 		"buildings": lots.filter(func(l): return l.building != "").size(), "rejects": debug_counts}
 	return self

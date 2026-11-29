@@ -22,11 +22,23 @@ static func landmark_name(key: String) -> String:
 	return ""
 
 
+# The districts are listed in this order (the town centre outwards); any not named here follow in the order they are defined.
+const DISTRICT_ORDER := ["old_suburb", "downtown", "apartments", "strip", "industrial", "park", "church_hill", "cul_de_sacs", "estates", "farmland", "lake_country"]
+
+
 static func build(plan: WorldPlan) -> void:
 	plan.places = []
-	_add(plan, "start", "Maple Street", "start", Vector2(-70.0, 1.5), Vector2.RIGHT, ["start"])
+	add(plan, "start", "Maple Street", "start", Vector2(-70.0, 1.5), Vector2.RIGHT, ["start"])
+	var ordered: Array = []
+	for id: String in DISTRICT_ORDER:
+		for d: Dictionary in plan.districts:
+			if d.id == id:
+				ordered.append(d)
 	for d: Dictionary in plan.districts:
-		_add(plan, d.id, d.name, "district", d.anchor, null, ["district"])
+		if not ordered.has(d):
+			ordered.append(d)
+	for d: Dictionary in ordered:
+		add(plan, d.id, d.name, "district", d.anchor, null, ["district"])
 	_landmarks(plan)
 	_waters(plan)
 	_features(plan)
@@ -73,7 +85,8 @@ static func _road_direction(plan: WorldPlan, p: Vector2) -> Vector2:
 	return Geo.tangent_at(r.pts, r.cum, float(hit.s), 2.0)
 
 
-static func _add(plan: WorldPlan, id: String, name: String, kind: String, want: Vector2, look: Variant, tags: Array, radius: float = 60.0) -> void:
+# Adds a place: its standing spot is the nearest one to `want`. `look` is the way to face (a Vector2), or null for down the nearest road.
+static func add(plan: WorldPlan, id: String, name: String, kind: String, want: Vector2, look: Variant, tags: Array, radius: float = 60.0) -> void:
 	var spot: Variant = stand_near(plan, want, radius)
 	if spot == null:
 		push_warning("Places: nowhere to stand for '%s' near %s" % [id, want])
@@ -105,7 +118,7 @@ static func _landmarks(plan: WorldPlan) -> void:
 			done[id] = true
 			var door: Vector3 = b.door
 			var out: Vector2 = b.door_dir
-			_add(plan, id, name, "landmark", Vector2(door.x, door.z) + out * 5.5, -out, ["landmark", "building", String(b.type)])
+			add(plan, id, name, "landmark", Vector2(door.x, door.z) + out * 5.5, -out, ["landmark", "building", String(b.type)])
 
 
 # Lakes and ponds: on the bank, looking at the water.
@@ -119,7 +132,7 @@ static func _waters(plan: WorldPlan) -> void:
 			if plan.terrain.height(q.x, q.y) > float(w.level) + 0.9 and not plan.occ.has(q.x, q.y, OccGrid.ROAD | OccGrid.BUILDING | OccGrid.WATER):
 				bank = q + dir * 2.0
 				break
-		_add(plan, w.id if w.id != "lake" else "the_lake", w.name, "water", bank, c - bank, ["water", String(w.kind)], 30.0)
+		add(plan, w.id if w.id != "lake" else "the_lake", w.name, "water", bank, c - bank, ["water", String(w.kind)], 30.0)
 
 
 # The park's playground, the graveyard and a water tower: the first of each.
@@ -127,11 +140,11 @@ static func _features(plan: WorldPlan) -> void:
 	for s: Dictionary in plan.sites:
 		if s.kind == "sand" and plan.district_at((s.pos as Vector2).x, (s.pos as Vector2).y).id == "park":
 			var c: Vector2 = s.pos
-			_add(plan, "playground", "Playground", "feature", c + Vector2(0.0, 14.0), -Vector2(0.0, 1.0), ["feature"], 30.0)
+			add(plan, "playground", "Playground", "feature", c + Vector2(0.0, 14.0), -Vector2(0.0, 1.0), ["feature"], 30.0)
 			break
 	for entry: Array in [["tombstone_a", "graveyard", "Graveyard"], ["water_tower", "water_tower", "Water tower"]]:
 		for pr: Dictionary in plan.props:
 			if pr.k == entry[0]:
 				var q := Vector2((pr.p as Vector3).x, (pr.p as Vector3).z)
-				_add(plan, entry[1], entry[2], "feature", q + Vector2(0.0, 12.0), -Vector2(0.0, 1.0), ["feature"], 30.0)
+				add(plan, entry[1], entry[2], "feature", q + Vector2(0.0, 12.0), -Vector2(0.0, 1.0), ["feature"], 30.0)
 				break

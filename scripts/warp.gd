@@ -48,6 +48,7 @@ var _keys_held := {}
 var _stick_dir := 0
 var _repeat := 0.0
 var _capsule: CapsuleShape3D
+var _prewarm := 3
 
 
 func _init(world_: World, rig_: Node3D, camera_: Camera3D) -> void:
@@ -65,7 +66,7 @@ func _ready() -> void:
 	_panel.name = "WarpMenu"
 	_panel.top_level = true                       # it hangs in the world where it was opened, so your head can move round it
 	_panel.pixel_size = 0.0011
-	_panel.font_size = 34
+	_panel.font_size = 40
 	_panel.outline_size = 10
 	_panel.no_depth_test = true
 	_panel.render_priority = 30
@@ -88,7 +89,7 @@ func _ready() -> void:
 	_fade.mesh = quad
 	_fade.material_override = _fade_material
 	_fade.position = Vector3(0.0, 0.0, -0.15)
-	_fade.visible = false
+	_fade.visible = true                          # drawn once, clear, so its shader is compiled now and the first fade does not hitch
 	_fade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camera.add_child(_fade)
 
@@ -245,6 +246,10 @@ func _select_by_stick(axis: float, dt: float) -> void:
 # ---- the warp itself ---------------------------------------------------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _prewarm > 0:
+		_prewarm -= 1
+		if _prewarm == 0 and state == IDLE:
+			_fade.visible = false
 	match state:
 		FADING_OUT:
 			_t += delta

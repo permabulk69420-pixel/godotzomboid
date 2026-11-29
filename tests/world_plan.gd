@@ -19,6 +19,8 @@ func _initialize() -> void:
 	_check_lots(plan)
 	_check_index(plan)
 	_check_props(plan)
+	_check_queries(plan, again)
+	_check_overrides(again)
 	print("world_plan: %d roads, %d nodes, %d lots (%d buildings), plan %d ms" % [plan.net.roads.size(), plan.net.nodes.size(), plan.lots.size(),
 		plan.lots.filter(func(l): return l.building != "").size(), plan.stats.ms])
 	if failures == 0:
@@ -30,6 +32,96 @@ func check(ok: bool, what: String) -> void:
 	if not ok:
 		failures += 1
 		printerr("FAIL: ", what)
+
+
+# ---- the questions a game on top asks -----------------------------------------------------------------------------------------------------
+
+func _check_queries(plan: WorldPlan, again: WorldPlan) -> void:
+	check(plan.district_at(330.0, -20.0).id == "downtown", "district_at: downtown is downtown")
+	check(plan.district_at(-70.0, 1.5).id == "old_suburb", "district_at: the start is in the old suburb")
+	check(plan.district_at(-620.0, 620.0).id in ["farmland", "wilds"], "district_at: always answers (%s)" % plan.district_at(-620.0, 620.0).id)
+	check(plan.district_at(0.0, 600.0).id == "wilds", "district_at: open country between the districts")
+	# surfaces
+	check(plan.surface_at(-70.0, 1.5) == "road", "surface_at: Maple Street is road (%s)" % plan.surface_at(-70.0, 1.5))
+	check(plan.surface_at(plan.lake.c.x, plan.lake.c.y) == "water", "surface_at: the middle of the lake is water")
+	for w: Dictionary in plan.waters:
+		check(plan.surface_at(w.c.x, w.c.y) == "water", "surface_at: the middle of %s is water" % w.name)
+	# buildings: every one with a door on its front, found again by position
+	var all := plan.buildings()
+	check(all.size() == plan.lots.filter(func(l): return l.building != "").size(), "buildings() lists every building (%d)" % all.size())
+	var bad_door := 0
+	var bad_find := 0
+	var named := 0
+	for b: Dictionary in all:
+		var lot: Dictionary = plan.lots[b.lot]
+		var door: Vector3 = b.door
+		var out: Vector2 = b.door_dir
+		var d2 := Vector2(door.x, door.z) - (lot.footprint.centre as Vector2)
+		# the door is at the building: inside its footprint (a porch or a canopy can put it well inside the front edge) give or take a metre
+		if absf(d2.dot(out)) > float(lot.footprint.hd) + 1.0 or absf(d2.dot(lot.xaxis)) > float(lot.footprint.hw) + 1.0 or absf(door.y - float(lot.h)) > 0.01:
+			bad_door += 1
+		if plan.building_at(b.centre).get("lot", -1) != b.lot:
+			bad_find += 1
+		if b.name != "":
+			named += 1
+	check(bad_door == 0, "every building's door is at the building (%d are not)" % bad_door)
+	check(bad_find == 0, "building_at finds a building from its middle (%d are not found)" % bad_find)
+	check(named >= 6, "the landmark buildings are named (%d)" % named)
+	check(plan.building_at(Vector2(-70.0, 1.5)).is_empty(), "building_at: nothing on the road")
+	# spawn points: on open ground, never in water or in a building, and the same for the same rng
+	var rng_a := RandomNumberGenerator.new()
+	var rng_b := RandomNumberGenerator.new()
+	rng_a.seed = 5
+	rng_b.seed = 5
+	var bad_spawn := 0
+	var differ := 0
+	for i in 60:
+		var a: Variant = plan.spawn_point(rng_a)
+		var b2: Variant = again.spawn_point(rng_b)
+		if a == null or b2 == null:
+			bad_spawn += 1
+			continue
+		if a != b2:
+			differ += 1
+		var p: Vector3 = a
+		if plan.surface_at(p.x, p.z) in ["water", "building"] or absf(p.y - plan.terrain.height(p.x, p.z)) > 0.01:
+			bad_spawn += 1
+	check(bad_spawn == 0, "spawn_point: open, dry ground on the terrain (%d of 60 are not)" % bad_spawn)
+	check(differ == 0, "spawn_point: the same rng gives the same points in a second plan (%d differ)" % differ)
+	var in_rect: Variant = plan.spawn_point(rng_a, Rect2(130.0, -150.0, 120.0, 380.0), ["open", "meadow"])
+	check(in_rect == null or (Rect2(130.0, -150.0, 120.0, 380.0)).has_point(Vector2((in_rect as Vector3).x, (in_rect as Vector3).z)), "spawn_point: stays inside the rectangle asked for")
+	# places
+	check(plan.place_by_id("church").get("kind", "") == "landmark", "place_by_id finds the church")
+	check(plan.place_by_id("nowhere").is_empty(), "place_by_id: unknown ids give {}")
+	check(plan.nearest_place(Vector2(-70.0, 1.5), "start").get("id", "") == "start", "nearest_place can be limited to a kind")
+
+
+# ---- hand edits ---------------------------------------------------------------------------------------------------------------------------
+
+func _check_overrides(plan: WorldPlan) -> void:
+	check(Overrides.load_file().is_empty() or Overrides.load_file() is Dictionary, "the overrides file, if there is one, is a JSON object")
+	var bench := {}
+	for p: Dictionary in plan.props:
+		if p.k == "bench":
+			bench = p
+			break
+	check(not bench.is_empty(), "there is a bench to remove")
+	var props_before := plan.props.size()
+	var bp: Vector3 = bench.p
+	var data := {
+		"remove_props": [{"x": bp.x, "z": bp.z, "r": 0.5, "k": "bench"}],
+		"props": [{"k": "hay_bale", "x": 100.0, "z": 400.0, "yaw": 1.0}, {"k": "no_such_prop", "x": 0.0, "z": 0.0}],
+		"places": [{"id": "test_camp", "name": "Test camp", "x": 60.0, "z": 310.0, "look": [0.0, 1.0], "kind": "feature"}],
+	}
+	var removed := Overrides.apply_props(plan, data)
+	check(removed == 2, "overrides: one bench removed and one prop added (%d edits)" % removed)
+	check(plan.props.size() == props_before, "overrides: the prop count is one fewer plus one more (%d -> %d)" % [props_before, plan.props.size()])
+	var added: Dictionary = plan.props[plan.props.size() - 1]
+	check(added.k == "hay_bale" and absf((added.p as Vector3).y - plan.terrain.height(100.0, 400.0)) < 0.01, "overrides: the new prop stands on the ground")
+	check(Overrides.apply_places(plan, data) == 1 and not plan.place_by_id("test_camp").is_empty(), "overrides: the new place exists")
+	var camp := plan.place_by_id("test_camp")
+	check(camp.kind == "feature" and (camp.pos as Vector2).distance_to(Vector2(60.0, 310.0)) < 61.0 and (camp.facing as Vector2).is_equal_approx(Vector2(0.0, 1.0)),
+		"overrides: the new place has its kind and facing")
 
 
 # ---- reproducibility --------------------------------------------------------------------------------------------------------------------
