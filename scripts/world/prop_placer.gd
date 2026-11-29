@@ -103,6 +103,17 @@ static func _roadside(plan: WorldPlan, rng: RandomNumberGenerator) -> void:
 					prev = -1
 				k += 1
 				s2 += spacing
+		# the alleys behind the houses are where the rubbish ends up: bags, bins, the odd crate
+		if kind == "alley":
+			var s4 := s_lo + rng.randf_range(4.0, 20.0)
+			while s4 < s_hi:
+				var sgn4 := 1.0 if rng.randf() < 0.5 else -1.0
+				var f4 := _road_frame(plan, r, s4, sgn4 * (half + 0.6))
+				if _free(plan, f4.p, 1.0):
+					var pick := rng.randf()
+					var kind4 := "trash_bags" if pick < 0.5 else ("trash_can" if pick < 0.8 else ("crate" if pick < 0.92 else "pallet"))
+					_put(plan, rng, kind4, f4.p, rng.randf() * TAU, float(f4.y))
+				s4 += rng.randf_range(24.0, 55.0)
 		# benches, bins and bus shelters on the shopping street and the collectors
 		if kind == "main" or kind == "collector":
 			var s3 := s_lo + rng.randf_range(6.0, 20.0)

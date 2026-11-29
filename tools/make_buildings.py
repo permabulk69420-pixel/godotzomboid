@@ -45,6 +45,14 @@ def porch(b, door_x, depth=1.9, width=3.4):
     b.porch = True
 
 
+def chimney(b, x, y, z_base, z_top, size=0.55):
+    """A masonry chimney stack through the roof: a box from inside the roof up to z_top, with a cap."""
+    for part in (b.ext, b.lod):
+        part.box((x - size / 2, y - size / 2, z_base), (x + size / 2, y + size / 2, z_top), "porch", 0.5)
+        part.box((x - size / 2 - 0.05, y - size / 2 - 0.05, z_top), (x + size / 2 + 0.05, y + size / 2 + 0.05, z_top + 0.08), "trim", 0.5)
+    b.height = max(b.height, z_top + 0.1)
+
+
 def bed(b, level, x, y, along="y", width=1.5, length=2.0, head_at="+"):
     """A bed with a headboard at one end."""
     if along == "y":
@@ -143,6 +151,13 @@ def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stu
     else:
         b.roof_gable(0.0, W, 0.0, 9.5, b.levels[1]["ceil"], ridge)
     b.facade(1, "S", width=1.2, head=2.0)
+    top1 = b.levels[1]["ceil"]
+    if roof == "hip":
+        chimney(b, W * 0.72, 4.75, top1 - 0.2, top1 + 0.5 * min(W, 9.5) * 0.4 + 0.9)
+    elif ridge == "x":
+        chimney(b, W * 0.2, 4.75, top1 - 0.2, top1 + 4.75 * 0.45 + 0.9)
+    else:
+        chimney(b, W * 0.5, 7.0, top1 - 0.2, top1 + (W * 0.5) * 0.45 + 0.9)
     b.roof_kind = "shingles"
     b.walls_allowed = list(cladding)
     return b
@@ -350,6 +365,8 @@ def bungalow_a(seed, mirror=False, cladding=("siding", "brick", "stucco")):
          "bath": lambda: bathroom(b, 0, r)}.get(r.kind, lambda: None)()
     porch(b, door_x, depth=2.3, width=4.2)
     b.roof_hip(0.0, W, 0.0, D, b.levels[0]["ceil"], pitch=0.42, overhang=0.6)
+    top0 = b.levels[0]["ceil"]
+    chimney(b, W * 0.68, 4.3, top0 - 0.1, top0 + 0.42 * 2.9 + 0.8)
     b.roof_kind = "shingles"
     b.walls_allowed = list(cladding)
     return b
@@ -385,6 +402,8 @@ def bungalow_b(seed, mirror=False, cladding=("siding", "stucco")):
          "bath": lambda: bathroom(b, 0, r)}.get(r.kind, lambda: None)()
     porch(b, door_x, depth=1.8, width=2.8)
     b.roof_gable(0.0, W, 0.0, D, b.levels[0]["ceil"], "y", pitch=0.6)
+    top0 = b.levels[0]["ceil"]
+    chimney(b, W * 0.5, 7.2, top0 - 0.1, top0 + 0.6 * W * 0.5 + 0.8)
     b.roof_kind = "shingles"
     b.walls_allowed = list(cladding)
     return b
@@ -741,6 +760,8 @@ def cabin(seed, mirror=False, walls=("siding",)):
     bathroom(b, g, b.room(g, "bath"))
     porch(b, door_x, depth=2.0, width=3.6)
     b.roof_gable(0.0, W, 0.0, D, b.levels[0]["ceil"], "y", pitch=0.7, oh_len=(0.6, 0.5), oh_span=(0.5, 0.5))
+    top0 = b.levels[0]["ceil"]
+    chimney(b, W * 0.5, 4.8, top0 - 0.1, top0 + 0.7 * W * 0.5 + 0.8, 0.6)
     b.roof_kind = "metal_roof"
     b.walls_allowed = list(walls)
     b.tint = "log"

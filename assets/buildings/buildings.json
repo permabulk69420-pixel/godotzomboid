@@ -11339,7 +11339,7 @@
    "door_x": 5.6,
    "garage": null,
    "porch": true,
-   "height": 4.776,
+   "height": 4.968,
    "storeys": 1,
    "walls": [
     "siding",
@@ -11348,6 +11348,7 @@
    ],
    "roof": "shingles",
    "interior": true,
+   "tint": "",
    "lot_min": 17.0,
    "occluder": [
     0.0,
@@ -12179,8 +12180,8 @@
     2.85,
     -7.55
    ],
-   "triangles": 12840,
-   "lod_triangles": 164
+   "triangles": 12952,
+   "lod_triangles": 184
   },
   {
    "key": "bungalow_b",
@@ -12195,7 +12196,7 @@
    "door_x": 6.2,
    "garage": null,
    "porch": true,
-   "height": 5.49,
+   "height": 6.27,
    "storeys": 1,
    "walls": [
     "siding",
@@ -12203,6 +12204,7 @@
    ],
    "roof": "shingles",
    "interior": true,
+   "tint": "",
    "lot_min": 14.3,
    "occluder": [
     0.0,
@@ -13052,8 +13054,8 @@
     5.37,
     -11.4
    ],
-   "triangles": 13568,
-   "lod_triangles": 182
+   "triangles": 13712,
+   "lod_triangles": 202
   },
   {
    "key": "bungalow_c",
@@ -13068,7 +13070,7 @@
    "door_x": -5.6,
    "garage": null,
    "porch": true,
-   "height": 4.776,
+   "height": 4.968,
    "storeys": 1,
    "walls": [
     "siding",
@@ -13077,6 +13079,7 @@
    ],
    "roof": "shingles",
    "interior": true,
+   "tint": "",
    "lot_min": 17.0,
    "occluder": [
     -1.05,
@@ -13908,8 +13911,8 @@
     0.0,
     -7.55
    ],
-   "triangles": 12840,
-   "lod_triangles": 164
+   "triangles": 12952,
+   "lod_triangles": 184
   },
   {
    "key": "cabin_a",
@@ -13924,7 +13927,7 @@
    "door_x": 2.6,
    "garage": null,
    "porch": true,
-   "height": 5.84,
+   "height": 6.62,
    "storeys": 1,
    "walls": [
     "siding"
@@ -14565,8 +14568,8 @@
     5.72,
     -6.6
    ],
-   "triangles": 8428,
-   "lod_triangles": 150
+   "triangles": 8588,
+   "lod_triangles": 178
   },
   {
    "key": "cabin_b",
@@ -14581,7 +14584,7 @@
    "door_x": -2.6,
    "garage": null,
    "porch": true,
-   "height": 5.84,
+   "height": 6.62,
    "storeys": 1,
    "walls": [
     "siding"
@@ -15222,8 +15225,8 @@
     2.85,
     -6.6
    ],
-   "triangles": 8428,
-   "lod_triangles": 150
+   "triangles": 8588,
+   "lod_triangles": 178
   },
   {
    "key": "church_a",
@@ -27407,7 +27410,7 @@
    "door_x": 4.6,
    "garage": null,
    "porch": true,
-   "height": 8.008,
+   "height": 8.887,
    "storeys": 2,
    "walls": [
     "siding",
@@ -28878,8 +28881,8 @@
     7.888,
     -4.75
    ],
-   "triangles": 26214,
-   "lod_triangles": 274
+   "triangles": 26358,
+   "lod_triangles": 294
   },
   {
    "key": "twostorey_b",
@@ -28894,7 +28897,7 @@
    "door_x": -5.55,
    "garage": null,
    "porch": true,
-   "height": 8.517,
+   "height": 9.397,
    "storeys": 2,
    "walls": [
     "siding",
@@ -30581,8 +30584,8 @@
     5.75,
     -9.5
    ],
-   "triangles": 24778,
-   "lod_triangles": 282
+   "triangles": 24860,
+   "lod_triangles": 310
   },
   {
    "key": "twostorey_c",
@@ -30597,7 +30600,7 @@
    "door_x": 4.6,
    "garage": null,
    "porch": true,
-   "height": 7.77,
+   "height": 8.65,
    "storeys": 2,
    "walls": [
     "brick",
@@ -32049,8 +32052,8 @@
     5.75,
     -8.45
    ],
-   "triangles": 25406,
-   "lod_triangles": 256
+   "triangles": 25534,
+   "lod_triangles": 276
   },
   {
    "key": "twostorey_d",
@@ -32065,7 +32068,7 @@
    "door_x": -6.31,
    "garage": null,
    "porch": true,
-   "height": 8.008,
+   "height": 8.887,
    "storeys": 2,
    "walls": [
     "brick",
@@ -33968,8 +33971,8 @@
     5.75,
     -0.0
    ],
-   "triangles": 23932,
-   "lod_triangles": 312
+   "triangles": 24006,
+   "lod_triangles": 332
   },
   {
    "key": "twostorey_e",
@@ -33984,7 +33987,7 @@
    "door_x": -5.74,
    "garage": null,
    "porch": true,
-   "height": 7.77,
+   "height": 8.65,
    "storeys": 2,
    "walls": [
     "siding",
@@ -35653,8 +35656,8 @@
     2.85,
     -8.45
    ],
-   "triangles": 23494,
-   "lod_triangles": 264
+   "triangles": 23568,
+   "lod_triangles": 284
   },
   {
    "key": "warehouse_a",
