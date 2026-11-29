@@ -469,6 +469,10 @@ static func _landmarks() -> Array:
 	return [
 		{"road": "School Street", "s_from": 26.0, "s_to": 160.0, "prm": {"types": [["school_a", 1.0], ["school_b", 1.0]], "lot_w": Vector2(58, 66), "setback": Vector2(16, 20),
 			"max_depth": 44.0, "zone": "school", "paving": "asphalt", "bays": true, "wild": Vector3(0.3, 0.5, 0.2)}.merged(commercial)},
+		{"road": "Church Street", "s_from": 40.0, "s_to": 125.0, "prm": {"types": [["town_hall_a", 1.0]], "lot_w": Vector2(28, 33), "setback": Vector2(11, 15),
+			"max_depth": 36.0, "zone": "civic", "wild": Vector3(0.3, 0.5, 0.2)}.merged({"fence": false, "side_drive": false, "gap": 0.0, "max_count": 1})},
+		{"road": "Main Street", "nth": 2, "s_from": 4.0, "s_to": 90.0, "prm": {"types": [["fire_station_a", 1.0]], "lot_w": Vector2(21, 25), "setback": Vector2(7, 10),
+			"max_depth": 34.0, "zone": "civic", "paving": "concrete", "bays": false, "wild": Vector3(0.3, 0.5, 0.2)}.merged(commercial)},
 		{"road": "East Road", "nth": 0, "s_from": 18.0, "s_to": 110.0, "prm": {"types": [["petrol_a", 1.0]], "lot_w": Vector2(26, 30), "setback": Vector2(15.5, 17.0),
 			"max_depth": 30.0, "zone": "strip", "paving": "concrete", "bays": false, "wild": Vector3(0.3, 0.5, 0.2)}.merged(commercial)},
 	]

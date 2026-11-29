@@ -176,6 +176,8 @@ func _plan_shots() -> void:
 	_add_building("b_barn", "barn_a", 0, Vector3(0.0, 1.65, -1.5), Vector3(0.0, 1.6, -14.0), Vector3(-8.0, 1.65, 20.0), Vector3(0.0, 3.0, -2.0))
 	_add_building("b_cabin", "cabin_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.2, -5.0), Vector3(-5.0, 1.65, 12.0), Vector3(0.0, 2.0, -2.0))
 	_add_building("b_bungalow", "bungalow_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -7.0), Vector3(-6.0, 1.65, 14.0), Vector3(0.0, 2.0, -2.0))
+	_add_building("b_townhall", "town_hall_a", 0, Vector3(0.0, 1.65, -1.5), Vector3(0.0, 1.8, -8.0), Vector3(-9.0, 1.65, 30.0), Vector3(0.0, 5.0, -2.0))
+	_add_building("b_firestation", "fire_station_a", 0, Vector3(3.3, 1.65, -1.5), Vector3(3.3, 2.0, -12.0), Vector3(-8.0, 1.65, 22.0), Vector3(4.0, 3.0, -2.0))
 	_add_building("b_petrol", "petrol_a", 0, Vector3(0.0, 1.65, -1.2), Vector3(0.0, 1.4, -5.0), Vector3(-8.0, 1.65, 22.0), Vector3(2.0, 2.0, -6.0))
 	# props
 	_add_at_prop("prop_stop", "stop_sign", 5, 9.0, 1.7, 2.0)

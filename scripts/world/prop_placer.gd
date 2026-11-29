@@ -229,6 +229,17 @@ static func _lots(plan: WorldPlan, rng: RandomNumberGenerator) -> void:
 				_farmyard(plan, lr, lot, entry, origin, xaxis, into, face)
 			"petrol":
 				_lamps(plan, lr, lot, front_mid, axis, into, hw)
+			"town_hall":
+				_lamps(plan, lr, lot, front_mid, axis, into, hw)
+				var door_th := origin + xaxis * float(entry.door_x)
+				_put(plan, lr, "flagpole", door_th + xaxis * 9.0 + into * -7.0, 0.0)
+				for sgn_th: float in [-1.0, 1.0]:
+					var bp: Vector2 = door_th + xaxis * sgn_th * 6.5 + into * -4.0
+					if _inside(lot, bp) and _free(plan, bp, 1.0):
+						_put(plan, lr, "bench", bp, _facing(face))
+			"fire_station":
+				_lamps(plan, lr, lot, front_mid, axis, into, hw)
+				_put(plan, lr, "flagpole", origin + xaxis * (float(entry.max_x) + 2.5) + into * -3.0, 0.0)
 
 
 static func _mailbox(plan: WorldPlan, lr: RandomNumberGenerator, lot: Dictionary, front_mid: Vector2, axis: Vector2, into: Vector2, hw: float) -> void:

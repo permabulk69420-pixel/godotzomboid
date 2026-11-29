@@ -801,6 +801,101 @@ def petrol_station(seed, mirror=False, walls=("brick", "stucco", "concrete_wall"
     return b
 
 
+def town_hall(seed, mirror=False, walls=("brick", "factory_brick", "stucco")):
+    """A town hall: council chamber on one side, offices on the other, an entrance lobby between them under a clock tower with a steep cap."""
+    b = Building("town_hall", seed, cell_scale=1.6)
+    t = T
+    W, D = 24.0, 15.0
+    Wt, Dt = W - t, D - t
+    xa, xb = 9.5, 14.5
+    yl = 7.5
+    g = b.add_level([
+        Room("lobby", "lobby", xa, t, xb, yl, "floor_checker"),
+        Room("rear", "hall", xa, yl, xb, Dt, "floor_tiles"),
+        Room("office_a", "office", t, t, xa, yl, "floor_wood"),
+        Room("office_b", "office", t, yl, xa, Dt, "floor_wood"),
+        Room("council", "council", xb, t, Wt, Dt, "floor_wood"),
+    ], ceiling=4.2)
+    u = b.add_level([Room("clock", "belfry", xa, t, xb, yl)], ceiling=4.2)
+    door_x = (xa + xb) / 2
+    b.ext_door(g, "lobby", "S", door_x, 2.0, main=True, head=3.0)
+    b.connect(g, "lobby", "rear", door_x, 1.6, head=2.6)
+    b.connect(g, "lobby", "office_a", 4.2, 1.0)
+    b.connect(g, "lobby", "council", 4.2, 1.6, head=2.6)
+    b.connect(g, "rear", "office_b", (yl + Dt) / 2 + 1.0, 1.0)
+    b.facade(g, "S", width=1.3, sill=0.9, head=3.0, gap=1.4, margin=0.9)
+    b.facade(g, "N", width=1.3, sill=0.9, head=3.0, gap=1.6, margin=1.0)
+    for side in ("E", "W"):
+        b.facade(g, side, width=1.3, sill=0.9, head=3.0, gap=1.8, margin=1.4)
+    for side in ("S", "E", "W"):
+        b.facade(u, side, width=1.9, sill=1.0, head=3.4, margin=0.6)
+    b.facade(u, "N", mode="none")
+    b.build_walls()
+    b.build_floors()
+    council = b.room(g, "council")
+    for row in range(5):                                           # benches for the public, a dais for the council
+        b.put(g, (council.x0 + 1.0, 2.4 + row * 1.5, 0), (council.x1 - 1.0, 2.9 + row * 1.5, 0.45), "furn_wood")
+    b.put(g, (council.x0 + 0.8, Dt - 2.4, 0), (council.x1 - 0.8, Dt - 0.4, 0.4), "furn_wood")
+    b.put(g, (council.x0 + 2.0, Dt - 1.6, 0.4), (council.x1 - 2.0, Dt - 0.9, 1.2), "furn_wood")
+    for office in ("office_a", "office_b"):
+        r = b.room(g, office)
+        b.put(g, (r.x0 + 1.0, r.y0 + 1.2, 0), (r.x0 + 2.8, r.y0 + 2.1, 0.76), "furn_wood")
+        b.put(g, (r.x0 + 0.1, r.y1 - 0.6, 0), (r.x0 + 3.0, r.y1 - 0.15, 1.9), "furn_wood")
+    top0 = b.levels[0]["ceil"]
+    porch(b, door_x, depth=3.0, width=6.4)
+    b.roof_flat(0.0, xa - t, 0.0, D, top0, 0.9)
+    b.roof_flat(xb + t, W, 0.0, D, top0, 0.9)
+    b.roof_flat(xa - t, xb + t, yl + t, D, top0, 0.9)
+    b.roof_hip(xa - t, xb + t, 0.0, yl + t, b.levels[1]["ceil"], pitch=1.1, overhang=0.35)
+    gz = b.levels[1]["floor"]
+    sign_board(b, door_x - 1.1, door_x + 1.1, gz + 0.8, gz + 3.0)          # the clock face
+    b.roof_kind = "metal_roof"
+    b.walls_allowed = list(walls)
+    return b
+
+
+def fire_station(seed, mirror=False, walls=("brick", "factory_brick", "concrete_wall")):
+    """A fire station: a tall apparatus bay with two big doors (open), an office and a kitchen beside it, a store behind."""
+    b = Building("fire_station", seed, cell_scale=1.6)
+    t = T
+    W, D = 17.0, 18.0
+    Wt, Dt = W - t, D - t
+    xb = 11.5
+    yb = 14.0
+    g = b.add_level([
+        Room("bay", "bay", t, t, xb, yb, "floor_concrete"),
+        Room("store", "store", t, yb, xb, Dt, "floor_concrete"),
+        Room("office", "office", xb, t, Wt, 8.5, "floor_tiles"),
+        Room("kitchen", "kitchen", xb, 8.5, Wt, Dt, "floor_tiles"),
+    ], ceiling=5.0)
+    b.ext_door(g, "office", "S", xb + 2.0, 1.1, main=True)
+    for x in (3.3, 8.3):
+        b.ext_door(g, "bay", "S", x, 3.9, head=4.2)
+    b.connect(g, "bay", "office", 4.5, 1.1)
+    b.connect(g, "bay", "store", 5.5, 2.0, head=3.0)
+    b.connect(g, "office", "kitchen", xb + 3.0, 1.0)
+    b.facade(g, "S", only=(xb, Wt), width=1.4, sill=0.9, head=2.2, gap=1.0, margin=0.6)
+    b.facade(g, "N", mode="none")
+    b.facade(g, "W", mode="none")
+    b.facade(g, "E", width=1.4, sill=1.0, head=2.2, gap=1.6, margin=1.0)
+    b.build_walls()
+    b.build_floors()
+    top = b.levels[0]["ceil"]
+    b.put(g, (xb + 1.0, 2.0, 0), (xb + 2.0, 6.0, 0.76), "furn_wood")
+    b.put(g, (xb + 0.2, 9.5, 0), (Wt - 0.2, 10.4, 0.9), "counter")
+    b.put(g, (t + 0.3, yb + 0.4, 0), (xb - 0.3, yb + 1.2, 2.2), "metal")
+    b.put(g, (t + 0.3, Dt - 1.2, 0), (xb - 0.3, Dt - 0.3, 2.2), "metal")
+    b.roof_flat(0.0, W, 0.0, D, top, 0.8)
+    # a hose tower in the back corner: a plain square tower above the roof line
+    for part in (b.ext, b.lod):
+        part.box((Wt - 3.6, Dt - 3.6, top + 0.05), (Wt, Dt, top + 4.2), "ext_wall", 1.0)
+        part.box((Wt - 3.7, Dt - 3.7, top + 4.2), (Wt + 0.1, Dt + 0.1, top + 4.5), "trim", 1.0)
+    sign_board(b, 1.2, xb - 1.2, top + 0.15, top + 1.2)
+    b.roof_kind = "metal_roof"
+    b.walls_allowed = list(walls)
+    return b
+
+
 BLUEPRINTS = {
     "twostorey_a": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=11, ridge="x")),
     "twostorey_b": dict(fn=twostorey_a, type="twostorey", kwargs=dict(seed=12, ridge="y", wx=1.25), mirror=True),
@@ -819,6 +914,8 @@ BLUEPRINTS = {
     "strip_a": dict(fn=strip_mall, type="strip", kwargs=dict(seed=61, units=4)),
     "strip_b": dict(fn=strip_mall, type="strip", kwargs=dict(seed=62, units=3, unit_w=9.5), mirror=True),
     "supermarket_a": dict(fn=supermarket, type="supermarket", kwargs=dict(seed=71)),
+    "town_hall_a": dict(fn=town_hall, type="town_hall", kwargs=dict(seed=141)),
+    "fire_station_a": dict(fn=fire_station, type="fire_station", kwargs=dict(seed=151)),
     "church_a": dict(fn=church, type="church", kwargs=dict(seed=91)),
     "school_a": dict(fn=school, type="school", kwargs=dict(seed=101)),
     "school_b": dict(fn=school, type="school", kwargs=dict(seed=102, classrooms=3, class_w=8.2, gym_w=13.0), mirror=True),
