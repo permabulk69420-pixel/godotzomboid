@@ -23,6 +23,7 @@ from make_houses import (Part, Boxes, wall, window_dressing, gable_roof, shed_ro
 from mathutils import Vector  # noqa: E402
 
 SLAB = 0.20
+DOOR_CLEAR = 0.85         # furniture keeps this far back from both sides of a doorway
 EPS = 0.03
 
 
@@ -322,8 +323,40 @@ class Building:
 
     # ---- furniture ------------------------------------------------------------------------------------------------------------------
 
-    def put(self, level, lo, hi, mat, block=True):
-        """A furniture block: lo/hi are (x, y, height above that storey's floor)."""
+    def _door_zones(self, level):
+        """Rectangles (x0, y0, x1, y1) in front of every doorway of a storey, on both sides of it and as wide as the opening: the way through."""
+        key = (level, len(self.doors), len(self.ext_doors))
+        cache = self.__dict__.setdefault("_zone_cache", {})
+        if key in cache:
+            return cache[key]
+        zones = []
+        parts, _ext = self._shared(level)
+        for axis, c, _lo, _hi, ra, rb in parts:
+            for a0, a1, _z0, _z1 in self._door_openings(level, ra, rb):
+                if axis == "x":
+                    zones.append((a0, c - DOOR_CLEAR, a1, c + DOOR_CLEAR))
+                else:
+                    zones.append((c - DOOR_CLEAR, a0, c + DOOR_CLEAR, a1))
+        for lv, room, side, at, w, _main, _head in self.ext_doors:
+            if lv != level:
+                continue
+            axis, c, _a0, _a1 = self.room(level, room).edge(side)
+            d = DOOR_CLEAR if side in "SW" else -DOOR_CLEAR           # into the room: +y or +x from the S and W edges, -y or -x from the others
+            lo_c, hi_c = min(c, c + d), max(c, c + d)
+            zones.append((at - w / 2, lo_c, at + w / 2, hi_c) if axis == "x" else (lo_c, at - w / 2, hi_c, at + w / 2))
+        cache[key] = zones
+        return zones
+
+    def _in_a_doorway(self, level, lo, hi):
+        x0, x1 = min(lo[0], hi[0]), max(lo[0], hi[0])
+        y0, y1 = min(lo[1], hi[1]), max(lo[1], hi[1])
+        return any(x0 < zx1 and x1 > zx0 and y0 < zy1 and y1 > zy0 for zx0, zy0, zx1, zy1 in self._door_zones(level))
+
+    def put(self, level, lo, hi, mat, block=True, clear=False):
+        """A furniture block: lo/hi are (x, y, height above that storey's floor). With clear=True it is left out if it would stand in the way
+        of a doorway (see _door_zones), so that every door can be walked through."""
+        if clear and self._in_a_doorway(level, lo, hi):
+            return
         zf = self.levels[level]["floor"]
         self.inn.box((lo[0], lo[1], zf + lo[2]), (hi[0], hi[1], zf + hi[2]), mat, 0.5)
         if block:

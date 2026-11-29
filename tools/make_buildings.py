@@ -53,48 +53,53 @@ def chimney(b, x, y, z_base, z_top, size=0.55):
     b.height = max(b.height, z_top + 0.1)
 
 
+def put(b, level, lo, hi, mat, block=True):
+    """Furniture of the ordinary rooms: left out where it would block a doorway."""
+    b.put(level, lo, hi, mat, block, clear=True)
+
+
 def bed(b, level, x, y, along="y", width=1.5, length=2.0, head_at="+"):
     """A bed with a headboard at one end."""
     if along == "y":
-        b.put(level, (x - width / 2, y, 0), (x + width / 2, y + length, 0.5), "fabric")
+        put(b, level, (x - width / 2, y, 0), (x + width / 2, y + length, 0.5), "fabric")
         hy = y + length - 0.08 if head_at == "+" else y
-        b.put(level, (x - width / 2, hy, 0.5), (x + width / 2, hy + 0.08, 1.05), "furn_wood", False)
+        put(b, level, (x - width / 2, hy, 0.5), (x + width / 2, hy + 0.08, 1.05), "furn_wood", False)
     else:
-        b.put(level, (x, y - width / 2, 0), (x + length, y + width / 2, 0.5), "fabric")
+        put(b, level, (x, y - width / 2, 0), (x + length, y + width / 2, 0.5), "fabric")
         hx = x + length - 0.08 if head_at == "+" else x
-        b.put(level, (hx, y - width / 2, 0.5), (hx + 0.08, y + width / 2, 1.05), "furn_wood", False)
+        put(b, level, (hx, y - width / 2, 0.5), (hx + 0.08, y + width / 2, 1.05), "furn_wood", False)
 
 
 def living_room(b, level, r):
-    b.put(level, (r.x0 + 0.1, (r.y0 + r.y1) / 2 - 1.0, 0), (r.x0 + 1.0, (r.y0 + r.y1) / 2 + 1.0, 0.45), "fabric")
-    b.put(level, (r.x0 + 0.1, (r.y0 + r.y1) / 2 - 1.0, 0.45), (r.x0 + 0.35, (r.y0 + r.y1) / 2 + 1.0, 0.85), "fabric", False)
-    b.put(level, (r.x0 + 1.5, (r.y0 + r.y1) / 2 - 0.55, 0), (r.x0 + 2.1, (r.y0 + r.y1) / 2 + 0.55, 0.42), "furn_wood")
-    b.put(level, (r.x1 - 0.5, (r.y0 + r.y1) / 2 - 0.8, 0), (r.x1 - 0.05, (r.y0 + r.y1) / 2 + 0.8, 0.55), "furn_wood")
-    b.put(level, (r.x1 - 0.12, (r.y0 + r.y1) / 2 - 0.55, 0.55), (r.x1 - 0.06, (r.y0 + r.y1) / 2 + 0.55, 1.2), "appliance", False)
+    put(b, level, (r.x0 + 0.1, (r.y0 + r.y1) / 2 - 1.0, 0), (r.x0 + 1.0, (r.y0 + r.y1) / 2 + 1.0, 0.45), "fabric")
+    put(b, level, (r.x0 + 0.1, (r.y0 + r.y1) / 2 - 1.0, 0.45), (r.x0 + 0.35, (r.y0 + r.y1) / 2 + 1.0, 0.85), "fabric", False)
+    put(b, level, (r.x0 + 1.5, (r.y0 + r.y1) / 2 - 0.55, 0), (r.x0 + 2.1, (r.y0 + r.y1) / 2 + 0.55, 0.42), "furn_wood")
+    put(b, level, (r.x1 - 0.5, (r.y0 + r.y1) / 2 - 0.8, 0), (r.x1 - 0.05, (r.y0 + r.y1) / 2 + 0.8, 0.55), "furn_wood")
+    put(b, level, (r.x1 - 0.12, (r.y0 + r.y1) / 2 - 0.55, 0.55), (r.x1 - 0.06, (r.y0 + r.y1) / 2 + 0.55, 1.2), "appliance", False)
 
 
 def kitchen(b, level, r):
-    b.put(level, (r.x0, r.y1 - 0.62, 0), (min(r.x0 + 3.2, r.x1), r.y1, 0.88), "counter")
-    b.put(level, (r.x0, r.y1 - 0.64, 0.88), (min(r.x0 + 3.2, r.x1), r.y1, 0.92), "furn_wood", False)
-    b.put(level, (r.x0 + 1.0, r.y1 - 0.6, 0.92), (r.x0 + 1.6, r.y1 - 0.05, 0.96), "appliance", False)
-    b.put(level, (min(r.x0 + 3.3, r.x1 - 0.8), r.y1 - 0.72, 0), (min(r.x0 + 4.1, r.x1), r.y1, 1.8), "appliance")
+    put(b, level, (r.x0, r.y1 - 0.62, 0), (min(r.x0 + 3.2, r.x1), r.y1, 0.88), "counter")
+    put(b, level, (r.x0, r.y1 - 0.64, 0.88), (min(r.x0 + 3.2, r.x1), r.y1, 0.92), "furn_wood", False)
+    put(b, level, (r.x0 + 1.0, r.y1 - 0.6, 0.92), (r.x0 + 1.6, r.y1 - 0.05, 0.96), "appliance", False)
+    put(b, level, (min(r.x0 + 3.3, r.x1 - 0.8), r.y1 - 0.72, 0), (min(r.x0 + 4.1, r.x1), r.y1, 1.8), "appliance")
     tx, ty = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2 - 0.4
-    b.put(level, (tx - 0.8, ty - 0.45, 0.72), (tx + 0.8, ty + 0.45, 0.76), "furn_wood")
+    put(b, level, (tx - 0.8, ty - 0.45, 0.72), (tx + 0.8, ty + 0.45, 0.76), "furn_wood")
     for cx, cy in ((tx - 0.45, ty - 0.75), (tx + 0.45, ty - 0.75), (tx - 0.45, ty + 0.75), (tx + 0.45, ty + 0.75)):
-        b.put(level, (cx - 0.2, cy - 0.2, 0.42), (cx + 0.2, cy + 0.2, 0.46), "furn_wood")
-        b.put(level, (cx - 0.2, cy - 0.2 if cy < ty else cy + 0.16, 0.46), (cx + 0.2, cy - 0.16 if cy < ty else cy + 0.2, 0.9), "furn_wood", False)
+        put(b, level, (cx - 0.2, cy - 0.2, 0.42), (cx + 0.2, cy + 0.2, 0.46), "furn_wood")
+        put(b, level, (cx - 0.2, cy - 0.2 if cy < ty else cy + 0.16, 0.46), (cx + 0.2, cy - 0.16 if cy < ty else cy + 0.2, 0.9), "furn_wood", False)
 
 
 def bedroom(b, level, r, size=1.5):
     bed(b, level, r.x1 - 1.2 if (r.x1 - r.x0) > 3.6 else (r.x0 + r.x1) / 2, r.y1 - 2.2, "y", size, 2.0, "+")
-    b.put(level, (r.x0 + 0.1, r.y0 + 0.1, 0), (r.x0 + 1.5, r.y0 + 0.65, 2.0), "furn_wood")
+    put(b, level, (r.x0 + 0.1, r.y0 + 0.1, 0), (r.x0 + 1.5, r.y0 + 0.65, 2.0), "furn_wood")
 
 
 def bathroom(b, level, r):
-    b.put(level, (r.x1 - 1.7, r.y1 - 0.75, 0), (r.x1, r.y1, 0.55), "appliance")
-    b.put(level, (r.x0 + 0.05, r.y0 + 0.05, 0), (r.x0 + 0.45, r.y0 + 0.7, 0.42), "appliance")
-    b.put(level, (r.x0 + 0.05, r.y0 + 0.05, 0.42), (r.x0 + 0.35, r.y0 + 0.25, 0.8), "appliance", False)
-    b.put(level, (r.x0 + 0.9, r.y0 + 0.05, 0), (r.x0 + 1.8, r.y0 + 0.55, 0.85), "counter")
+    put(b, level, (r.x1 - 1.7, r.y1 - 0.75, 0), (r.x1, r.y1, 0.55), "appliance")
+    put(b, level, (r.x0 + 0.05, r.y0 + 0.05, 0), (r.x0 + 0.45, r.y0 + 0.7, 0.42), "appliance")
+    put(b, level, (r.x0 + 0.05, r.y0 + 0.05, 0.42), (r.x0 + 0.35, r.y0 + 0.25, 0.8), "appliance", False)
+    put(b, level, (r.x0 + 0.9, r.y0 + 0.05, 0), (r.x0 + 1.8, r.y0 + 0.55, 0.85), "counter")
 
 
 # ---- blueprints ------------------------------------------------------------------------------------------------------------------------
@@ -134,10 +139,9 @@ def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stu
     b.connect(u, "corridor", "master", 2.6, 0.9)
     b.connect(u, "corridor", "bed2", 7.2, 0.9)
     b.connect(u, "landing", "bed3", 2.4, 0.9)
-    b.connect(u, "bath", "bed3", 8.2 - 3.2, 0.9) if False else None
     b.connect(u, "bath", "bed3", (xs[3] + xs[4]) / 2, 0.9)
-    b.connect(u, "corridor", "void", 8.7, 0.9)
-    b.connect(u, "landing", "void", 4.7 + 0.0, 0.9) if False else None
+    b.connect(u, "landing", "void", (xs[2] + xs[3]) / 2, 0.9)          # the top of the flight: you step off onto the landing
+    b.connect(u, "landing", "corridor", (xs[1] + xs[2]) / 2, 0.9)      # and the corridor to the back bedroom starts there
     b.build_walls()
     b.build_floors()
     b.stairs(g, "stairs", "-y")
@@ -292,7 +296,8 @@ def shop(seed, width=8.0, depth=14.0, party=True, walls=("brick", "factory_brick
     b.build_floors()
     b.stairs(g, "stairs", "-y")
     # the shop: a counter at the back, shelves down both sides, a display table
-    b.put(g, (t + 0.3, ys - 1.0, 0), (t + 3.0, ys - 0.3, 1.05), "counter")
+    door_c = (t + Wt - stair_w) / 2                                 # the doorway to the storeroom: the counter stands beside it, not in front
+    b.put(g, (door_c + 1.4, ys - 1.0, 0), (min(door_c + 3.6, Wt - 0.6), ys - 0.3, 1.05), "counter")
     b.put(g, (t + 0.05, 1.2, 0), (t + 0.5, ys - 2.0, 1.9), "furn_wood")
     b.put(g, (Wt - 0.5, 1.2, 0), (Wt - 0.05, ys - 2.0, 1.9), "furn_wood")
     b.put(g, (W / 2 - 0.9, 3.0, 0), (W / 2 + 0.9, 4.2, 0.85), "furn_wood")
@@ -721,6 +726,7 @@ def barn(seed, width=14.0, depth=22.0, mirror=False, walls=("siding",)):
     b.ext.box((door_x, -0.16, 0.0), (door_x + 1.9, -0.04, 3.55), "door", 0.6)
     b.lod.box((door_x, -0.16, 0.0), (door_x + 1.9, -0.02, 3.55), "door", 1.0)
     b.solid.add((door_x, -0.16, 0.0), (door_x + 1.9, 0.0, 3.55))
+    b.main_door_x = door_x - 0.9                # the path to the door leads to the open half of the doorway
     # stalls along the west wall, bales along the east wall
     for i in range(4):
         y = 3.0 + i * 2.8
@@ -946,7 +952,7 @@ BLUEPRINTS = {
     "cabin_b": dict(fn=cabin, type="cabin", kwargs=dict(seed=122), mirror=True),
     "petrol_a": dict(fn=petrol_station, type="petrol", kwargs=dict(seed=131)),
     "warehouse_a": dict(fn=warehouse, type="warehouse", kwargs=dict(seed=81)),
-    "warehouse_b": dict(fn=warehouse, type="warehouse", kwargs=dict(seed=82, width=24.0, depth=36.0, bays=(12.0, 18.0), closed=(0.0, 1.0), office_side="E", ceiling=5.2)),
+    "warehouse_b": dict(fn=warehouse, type="warehouse", kwargs=dict(seed=82, width=24.0, depth=36.0, bays=(5.0, 11.0), closed=(0.0, 1.0), office_side="E", ceiling=5.2)),
     "warehouse_c": dict(fn=warehouse, type="warehouse", kwargs=dict(seed=83, width=20.0, depth=30.0, bays=(11.0,), closed=(0.5,), office_w=7.0, pitch=0.2, ceiling=4.8)),
 }
 
