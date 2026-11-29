@@ -37,6 +37,7 @@ var index := 0                      # the highlighted place
 var state := IDLE
 
 var _panel: Label3D
+var _status: Label3D
 var _fade: MeshInstance3D
 var _fade_material: StandardMaterial3D
 var _t := 0.0
@@ -92,6 +93,18 @@ func _ready() -> void:
 	_fade.visible = true                          # drawn once, clear, so its shader is compiled now and the first fade does not hitch
 	_fade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camera.add_child(_fade)
+	# while the screen is black and the ground is loading, say where you are going
+	_status = Label3D.new()
+	_status.name = "WarpStatus"
+	_status.pixel_size = 0.0012
+	_status.font_size = 40
+	_status.outline_size = 12
+	_status.no_depth_test = true
+	_status.render_priority = 127
+	_status.modulate = Color(1.0, 0.95, 0.8)
+	_status.position = Vector3(0.0, 0.0, -1.0)
+	_status.visible = false
+	camera.add_child(_status)
 
 
 # ---- the places ----------------------------------------------------------------------------------------------------------------------------
@@ -258,6 +271,8 @@ func _process(delta: float) -> void:
 				_move()
 				state = LOADING
 				_t = 0.0
+				_status.text = "Going to %s..." % _target.name
+				_status.visible = true
 		LOADING:
 			_t += delta
 			var pos: Vector2 = _target.pos
@@ -265,6 +280,7 @@ func _process(delta: float) -> void:
 				_settle()
 				state = FADING_IN
 				_t = 0.0
+				_status.visible = false
 		FADING_IN:
 			_t += delta
 			_set_fade(1.0 - minf(_t / FADE_IN, 1.0))

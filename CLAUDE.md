@@ -131,8 +131,10 @@ round, usually the camera); `world.plan` is a `WorldPlan`, the same for the same
 Budget Kane gave: roughly 1.3-1.8 M triangles on screen, ~400 draw calls. Measured over 67 viewpoints spread over every road (including alleys,
 the densest places): camera pass **draw calls median 142, p95 191, max 213**; **triangles median 211k, p95 408k, max 423k** (with shadow passes max
 710k); texture memory 126 MB, video 179 MB. A second run over 13 chosen places with the final code (downtown Main Street, the strip, industry,
-the school, church hill, a farm; `--only-views --view=name:x,z,dx,dz`) gave at most 177 calls and 339k triangles. The headset has not been tested
-with this world.
+the school, church hill, a farm; `--only-views --view=name:x,z,dx,dz`) gave at most 177 calls and 339k triangles. A third run over the ponds, the
+lake shore, the start street and two busy places gave at most 250 calls (the start street looking east along Maple Street) and 578k triangles (a
+view in dense woods; 1.06 M with the shadow passes): dense woods are the heaviest places in triangles, and their foliage overdraw is the thing most
+likely to cost on the headset. The headset has not been tested with this world.
 - Draw calls are the constraint: merge per chunk per material, one palette shader, far/near split (two draws per far chunk: land+roads+hulls as one mesh, the trees as one MultiMesh), interiors only within
   32 m, woods as one mesh per chunk, props/wires/markings/bays all in one "painted" mesh per chunk.
 - MSAA 8x, occlusion culling, render scale and the lighting set-up are unchanged from before the world was built.
