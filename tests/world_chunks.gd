@@ -21,6 +21,7 @@ func _initialize() -> void:
 	BuildingCatalog.load_all()
 	TreeKit.load_all()
 	VegKit.make()
+	PropKit.load_all()
 	Materials.average_linear("lawn")
 	var plan := WorldPlan.new().generate(1)
 	# every kit this world uses, on the main thread as the game does it, then the palette is frozen

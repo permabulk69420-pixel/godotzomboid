@@ -17,7 +17,10 @@ var terrain: WorldTerrain
 var net := RoadNet.new()
 var occ: OccGrid
 var lots: Array = []                # buildings and empty plots, see LotPlacer
-var sites: Array = []               # special places with their own props (parks, parking lots, plazas...)
+var sites: Array = []               # special places (playground sand, plazas ...): {kind, pos, ...}, drawn by the chunk builder
+var props: Array = []               # everything small that is placed by rule: {k: kind, p: Vector3, y: yaw, t: main paint (palette index or -1), far: bool}
+var wires: Array = []               # overhead wires: {pts: PackedVector3Array}
+var keepouts: Array = []            # {p: Vector2, r: float}: driveways and the like, which props keep clear of
 var districts: Array = []           # {id, kind, poly, wild, trees, ...}
 var chunk_items: Dictionary = {}    # Vector2i -> {road_ranges, nodes, lots, sites, water, bridges}
 var creek: Dictionary = {}          # {pts, cum, level, half}: Mill Creek's centre line, the water level at each point, half the water's width
@@ -42,6 +45,7 @@ func generate(world_seed: int = 1) -> WorldPlan:
 	BuildingCatalog.load_all()
 	Districts.build_all(self)
 	terrain.build_index()
+	PropPlacer.place_all(self)
 	_index_chunks()
 	stats = {"ms": Time.get_ticks_msec() - t0, "roads": net.roads.size(), "nodes": net.nodes.size(), "lots": lots.size(),
 		"buildings": lots.filter(func(l): return l.building != "").size(), "rejects": debug_counts}
@@ -150,6 +154,11 @@ func add_lot(lot: Dictionary) -> int:
 	return lot.id
 
 
+func add_prop(kind: String, pos: Vector3, yaw: float, tint: int = -1, far: bool = false) -> int:
+	props.append({"k": kind, "p": pos, "y": yaw, "t": tint, "far": far})
+	return props.size() - 1
+
+
 func add_site(site: Dictionary) -> int:
 	site["id"] = sites.size()
 	sites.append(site)
@@ -217,7 +226,7 @@ static func chunk_of(p: Vector2) -> Vector2i:
 
 func _slot(c: Vector2i) -> Dictionary:
 	if not chunk_items.has(c):
-		chunk_items[c] = {"road_ranges": [], "nodes": [], "lots": [], "sites": [], "water": [], "bridges": []}
+		chunk_items[c] = {"road_ranges": [], "nodes": [], "lots": [], "sites": [], "water": [], "bridges": [], "props": [], "wires": []}
 	return chunk_items[c]
 
 
@@ -243,6 +252,12 @@ func _index_chunks() -> void:
 		_slot(chunk_of(l.origin if l.building != "" else l.centre)).lots.append(l.id)
 	for s: Dictionary in sites:
 		_slot(chunk_of(s.pos)).sites.append(s.id)
+	for i in props.size():
+		var pp: Vector3 = props[i].p
+		_slot(chunk_of(Vector2(pp.x, pp.z))).props.append(i)
+	for i in wires.size():
+		var wp: PackedVector3Array = wires[i].pts
+		_slot(chunk_of(Vector2(wp[0].x, wp[0].z))).wires.append(i)
 	# the creek's strips, by the chunk each starts in; bridges by the chunk of their middle
 	if not creek.is_empty():
 		var cp: PackedVector2Array = creek.pts

@@ -292,11 +292,35 @@ static func _cul_de_sacs(plan: WorldPlan) -> void:
 	for st: Dictionary in starts:
 		var node := net.node_at_or_split(st.p, 8.0)
 		var np: Vector2 = net.nodes[node].pos
-		var d: Vector2 = st.d
-		var len_cs := rng.randf_range(72.0, 100.0)
-		var bend := Geo.left_of(d) * rng.randf_range(-14.0, 14.0)
-		net.add_road("local", PackedVector2Array([np, np + d * 22.0, np + d * (len_cs * 0.55) + bend * 0.5, np + d * len_cs + bend]), node, -1,
-			{"name": "Court", "zone": "cul"})
+		var made := false
+		for dir_sign in [1.0, -1.0]:
+			if made:
+				break
+			var d: Vector2 = (st.d as Vector2) * dir_sign
+			var len_cs := rng.randf_range(72.0, 100.0)
+			var bend := Geo.left_of(d) * rng.randf_range(-14.0, 14.0)
+			while len_cs >= 56.0:
+				var ctrl := PackedVector2Array([np, np + d * 22.0, np + d * (len_cs * 0.55) + bend * 0.5, np + d * len_cs + bend])
+				if _court_ok(net, birch_id, np, ctrl):
+					net.add_road("local", ctrl, node, -1, {"name": "Court", "zone": "cul"})
+					made = true
+					break
+				len_cs -= 10.0
+
+
+# Is there room for a cul-de-sac along these control points: clear of every road but its parent (30 m, and 42 m for its turning circle)?
+static func _court_ok(net: RoadNet, parent: int, np: Vector2, ctrl: PackedVector2Array) -> bool:
+	var pts := Geo.resample(Geo.spline(ctrl), 6.0)
+	for i in pts.size():
+		if pts[i].distance_to(np) < 26.0:
+			continue
+		var need := 30.0 if i < pts.size() - 3 else 44.0
+		for r: Dictionary in net.roads:
+			if r.id == parent:
+				continue
+			if Geo.closest_on_polyline(r.pts, r.cum, pts[i]).dist < need:
+				return false
+	return true
 
 
 # Downtown's other streets, the strip's side road, and the apartments' court.
@@ -309,11 +333,11 @@ static func _east_side(plan: WorldPlan) -> void:
 		if r.name == "Linden Avenue":
 			linden = r
 	if not linden.is_empty():
-		var p := Geo.point_at(linden.pts, linden.cum, linden.len * 0.5)
+		var p := Geo.point_at(linden.pts, linden.cum, linden.len * 0.27)             # midway between Church Street and School Street
 		var node := net.node_at_or_split(p, 8.0)
 		var np: Vector2 = net.nodes[node].pos
-		net.add_road("local", PackedVector2Array([np, np + Vector2(0, 20), np + Vector2(2, 50), np + Vector2(0, 85)]), node, -1, {"name": "Court", "zone": "apartments"})
-		net.add_road("local", PackedVector2Array([np, np + Vector2(0, -20), np + Vector2(-4, -55), np + Vector2(0, -70)]), node, -1, {"name": "Court", "zone": "apartments"})
+		net.add_road("local", PackedVector2Array([np, np + Vector2(0, 20), np + Vector2(3, 50), np + Vector2(0, 80)]), node, -1, {"name": "Court", "zone": "apartments"})
+		net.add_road("local", PackedVector2Array([np, np + Vector2(0, -14), np + Vector2(-2, -28), np + Vector2(0, -42)]), node, -1, {"name": "Court", "zone": "apartments"})
 	# commercial strip: a service road behind East Road's shops
 	var back := net.node_at_or_split(Vector2(452, 30), 14.0)
 	var bn: Vector2 = net.nodes[back].pos

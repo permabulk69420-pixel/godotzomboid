@@ -15,8 +15,10 @@ func _initialize() -> void:
 	_check_determinism(plan, again, other)
 	_check_catalog(plan)
 	_check_roads(plan)
+	_check_clearance(plan)
 	_check_lots(plan)
 	_check_index(plan)
+	_check_props(plan)
 	print("world_plan: %d roads, %d nodes, %d lots (%d buildings), plan %d ms" % [plan.net.roads.size(), plan.net.nodes.size(), plan.lots.size(),
 		plan.lots.filter(func(l): return l.building != "").size(), plan.stats.ms])
 	if failures == 0:
@@ -123,6 +125,55 @@ func _check_roads(plan: WorldPlan) -> void:
 			check((n.poly as PackedVector2Array).size() >= 3, "junction %d has a polygon" % n.id)
 
 
+# Roads that are not joined must keep their distance: their corridors (carriageway, verges, footpaths) may not overlap, so a turning circle
+# never lands on another road's verge. Roads that meet are exempt near the junction they share.
+func _check_clearance(plan: WorldPlan) -> void:
+	var net := plan.net
+	var cell := 16.0
+	var grid := {}
+	for r: Dictionary in net.roads:
+		var pos: PackedVector2Array = r.sec_pos
+		for k in range(0, pos.size(), 2):
+			var key := Vector2i(int(floor(pos[k].x / cell)), int(floor(pos[k].y / cell)))
+			if not grid.has(key):
+				grid[key] = []
+			(grid[key] as Array).append([r.id, pos[k]])
+	var bad := 0
+	for r: Dictionary in net.roads:
+		var pos: PackedVector2Array = r.sec_pos
+		var ca := RoadProfiles.corridor_of(r.kind)
+		var reported := {}
+		for k in range(0, pos.size(), 2):
+			var c0 := Vector2i(int(floor(pos[k].x / cell)), int(floor(pos[k].y / cell)))
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					var key := Vector2i(c0.x + dx, c0.y + dz)
+					if not grid.has(key):
+						continue
+					for item: Array in grid[key]:
+						var oid: int = item[0]
+						if oid <= r.id:
+							continue
+						var o: Dictionary = net.roads[oid]
+						if r.kind == "path" or o.kind == "path":
+							continue                                  # footpaths cross roads
+						var need := ca + RoadProfiles.corridor_of(o.kind) - 2.5      # a footpath's width of overlap is tolerated
+						var d := pos[k].distance_to(item[1])
+						if d >= need - 0.1:
+							continue
+						# roads that share a junction come together there
+						var near_shared := false
+						for n_id: int in [int(r.a), int(r.b)]:
+							if n_id == int(o.a) or n_id == int(o.b):
+								if pos[k].distance_to(net.nodes[n_id].pos) < 45.0 or (item[1] as Vector2).distance_to(net.nodes[n_id].pos) < 45.0:
+									near_shared = true
+						if not near_shared and not reported.has(oid):
+							reported[oid] = true
+							bad += 1
+							printerr("  %s #%d and %s #%d come within %.1f m near %s (they need %.1f)" % [r.name, r.id, o.name, oid, d, pos[k], need])
+	check(bad == 0, "unconnected roads keep clear of each other (%d places where they do not)" % bad)
+
+
 # ---- lots and buildings --------------------------------------------------------------------------------------------------------------
 
 static func _corners(c: Vector2, axis: Vector2, hw: float, hd: float) -> PackedVector2Array:
@@ -208,3 +259,41 @@ func _check_index(plan: WorldPlan) -> void:
 		if not (plan.chunk_items[c].road_ranges as Array).is_empty():
 			road_chunks += 1
 	check(road_chunks >= 60, "roads are indexed into the chunks they cross (%d chunks)" % road_chunks)
+
+
+# ---- props -------------------------------------------------------------------------------------------------------------------------------
+
+func _check_props(plan: WorldPlan) -> void:
+	PropKit.load_info()
+	var counts := {}
+	var bad_kind := 0
+	var out_of_bounds := 0
+	var in_building := 0
+	var floating := 0
+	for pr: Dictionary in plan.props:
+		counts[pr.k] = int(counts.get(pr.k, 0)) + 1
+		if not PropKit.info.has(pr.k) and pr.k != "lamp":
+			bad_kind += 1
+		var p: Vector3 = pr.p
+		if absf(p.x) > WorldPlan.HALF - 1.0 or absf(p.z) > WorldPlan.HALF - 1.0:
+			out_of_bounds += 1
+		if plan.occ.has(p.x, p.z, OccGrid.BUILDING):
+			in_building += 1
+		var ground := plan.terrain.height(p.x, p.z)
+		if p.y < ground - 0.35 or p.y > ground + 3.0:
+			if pr.k != "dock":
+				floating += 1
+				var near := plan.net.nearest_road_point(Vector2(p.x, p.z), 60.0)
+				printerr("  %s at %s: y %.2f, ground %.2f; nearest road %s #%d (%s) at s=%.1f, %.1f m away, road height there %.2f" % [pr.k, p, p.y, ground,
+					plan.net.roads[near.road].name, near.road, plan.net.roads[near.road].kind, near.s, near.dist, plan.net.height_at(near.road, near.s)])
+	check(plan.props.size() >= 400, "the plan places hundreds of props (%d)" % plan.props.size())
+	check(bad_kind == 0, "every prop is one the kit knows (%d are not)" % bad_kind)
+	check(out_of_bounds == 0, "every prop is inside the world (%d are not)" % out_of_bounds)
+	check(in_building <= plan.props.size() / 50, "props stay off building footprints (%d of %d do not)" % [in_building, plan.props.size()])
+	check(floating == 0, "props stand on the ground (%d float or sink)" % floating)
+	for kind in ["hydrant", "utility_pole", "stop_sign", "mailbox", "traffic_light", "bench", "dumpster", "container", "tombstone_a", "silo", "water_tower"]:
+		check(counts.has(kind), "the world has '%s' props" % kind)
+	for w: Dictionary in plan.wires:
+		check((w.pts as PackedVector3Array).size() >= 4, "every wire has several points")
+		break
+	print("world_plan: %d props (%d kinds), %d wire spans" % [plan.props.size(), counts.size(), plan.wires.size()])

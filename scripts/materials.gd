@@ -140,10 +140,36 @@ static func far_tree() -> ShaderMaterial:
 	return m
 
 
+# The terrain: lawn blended with forest floor by vertex alpha (see shaders/ground.gdshader). Meshes that are not terrain have alpha 1: lawn.
+static func ground() -> ShaderMaterial:
+	if _cache.has("ground"):
+		return _cache["ground"]
+	_load_info()
+	var m := ShaderMaterial.new()
+	m.resource_name = "ground"
+	m.shader = load("res://shaders/ground.gdshader")
+	m.set_shader_parameter("palette", TintPalette.texture())
+	for pair in [["lawn", ""], ["forest_floor", "_b"]]:
+		var kind: String = pair[0]
+		var suffix: String = pair[1]
+		var size: Array = _info[kind]["size_m"]
+		var tile_x: float = TILE_OVERRIDE.get(kind, float(size[0]))
+		var tile_y: float = TILE_OVERRIDE.get(kind, float(size[1]))
+		m.set_shader_parameter("uv_scale" + suffix, Vector2(1.0 / tile_x, 1.0 / tile_y))
+		m.set_shader_parameter("albedo_tex" + suffix, load(ROOT + kind + "/albedo.jpg"))
+		m.set_shader_parameter("normal_tex" + suffix, load(ROOT + kind + "/normal.jpg"))
+		if suffix == "":
+			m.set_shader_parameter("orm_tex", load(ROOT + kind + "/orm.jpg"))
+	_cache["ground"] = m
+	return m
+
+
 # The material for a ground / architecture batch key (see RoadNet.BATCH and the chunk builder).
 static func for_batch(key: String) -> Material:
 	match key:
-		"lawn", "asphalt", "footpath", "driveway", "gravel", "dirt", "paving", "dry_grass", "forest_floor", "mud", "sand", "rock":
+		"lawn":
+			return ground()
+		"asphalt", "footpath", "driveway", "gravel", "dirt", "paving", "dry_grass", "forest_floor", "mud", "sand", "rock":
 			return tinted(key)
 		"asphalt_marked":
 			return tinted("asphalt")
@@ -262,6 +288,7 @@ static func preload_steps() -> Array:
 			"metal_wall", "metal_roof", "tile_roof", "concrete_wall", "factory_brick", "cladding", "concrete_floor", "checker_tiles", "shutter", "forest_floor", "dry_grass", "rock", "sand"]:
 		if _info_has(kind):
 			steps.append(func(): tinted(kind))
+	steps.append(func(): ground())
 	steps.append(func(): painted(0.9))
 	steps.append(func(): painted(0.6))
 	steps.append(func(): glass())

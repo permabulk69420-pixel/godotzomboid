@@ -256,6 +256,19 @@ static func _smooth(h: PackedFloat32Array, window: int) -> PackedFloat32Array:
 	return out
 
 
+# Does traffic on road `rid` wait for the other roads at junction `nid`? (the biggest roads do not; equals give way to each other on small streets)
+func gives_way(rid: int, nid: int) -> bool:
+	var rank: int = RoadProfiles.RANK[roads[rid].kind]
+	for e: Dictionary in nodes[nid].edges:
+		var o: Dictionary = roads[e.road]
+		if o.id == rid:
+			continue
+		var orank: int = RoadProfiles.RANK[o.kind]
+		if orank > rank or (orank == rank and rank <= 2):
+			return true
+	return false
+
+
 func height_at(rid: int, s: float) -> float:
 	var r: Dictionary = roads[rid]
 	var cum: PackedFloat32Array = r.cum

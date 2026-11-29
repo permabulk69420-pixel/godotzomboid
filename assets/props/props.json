@@ -1,0 +1,694 @@
+{
+ "props": [
+  {
+   "name": "stop_sign",
+   "size": [
+    0.739,
+    0.087,
+    2.72
+   ],
+   "min": [
+    -0.37,
+    -0.052,
+    0.0
+   ],
+   "triangles": 46,
+   "solid": "cyl",
+   "radius": 0.08,
+   "height": 2.7
+  },
+  {
+   "name": "street_sign",
+   "size": [
+    1.0,
+    1.0,
+    3.0
+   ],
+   "min": [
+    -0.5,
+    -0.5,
+    0.0
+   ],
+   "triangles": 84,
+   "solid": "cyl",
+   "radius": 0.07,
+   "height": 3.0
+  },
+  {
+   "name": "hydrant",
+   "size": [
+    0.6,
+    0.37,
+    0.86
+   ],
+   "min": [
+    -0.3,
+    -0.2,
+    0.0
+   ],
+   "triangles": 172,
+   "solid": "cyl",
+   "radius": 0.2,
+   "height": 0.9
+  },
+  {
+   "name": "mailbox",
+   "size": [
+    0.26,
+    0.58,
+    1.4
+   ],
+   "min": [
+    -0.12,
+    -0.3,
+    0.0
+   ],
+   "triangles": 92,
+   "solid": "box",
+   "box": [
+    0.3,
+    0.7,
+    1.2
+   ],
+   "centre_y": 1.0
+  },
+  {
+   "name": "bench",
+   "size": [
+    1.9,
+    0.48,
+    0.9
+   ],
+   "min": [
+    -0.95,
+    -0.22,
+    0.0
+   ],
+   "triangles": 132,
+   "solid": "box",
+   "box": [
+    1.9,
+    0.55,
+    0.9
+   ]
+  },
+  {
+   "name": "trash_can",
+   "size": [
+    0.58,
+    0.58,
+    0.98
+   ],
+   "min": [
+    -0.29,
+    -0.29,
+    0.0
+   ],
+   "triangles": 60,
+   "solid": "cyl",
+   "radius": 0.3,
+   "height": 0.95
+  },
+  {
+   "name": "bus_stop",
+   "size": [
+    3.78,
+    1.15,
+    2.6
+   ],
+   "min": [
+    -1.7,
+    -0.4,
+    0.0
+   ],
+   "triangles": 120,
+   "solid": "box",
+   "box": [
+    3.4,
+    1.2,
+    2.6
+   ],
+   "centre_y": 0.2
+  },
+  {
+   "name": "utility_pole",
+   "size": [
+    2.2,
+    0.32,
+    9.7
+   ],
+   "min": [
+    -1.1,
+    -0.16,
+    0.0
+   ],
+   "triangles": 120,
+   "solid": "cyl",
+   "radius": 0.18,
+   "height": 9.6
+  },
+  {
+   "name": "utility_pole_t",
+   "size": [
+    2.2,
+    0.71,
+    9.7
+   ],
+   "min": [
+    -1.1,
+    -0.55,
+    0.0
+   ],
+   "triangles": 156,
+   "solid": "cyl",
+   "radius": 0.18,
+   "height": 9.6
+  },
+  {
+   "name": "traffic_light",
+   "size": [
+    3.4,
+    0.335,
+    5.2
+   ],
+   "min": [
+    -3.3,
+    -0.215,
+    0.0
+   ],
+   "triangles": 144,
+   "solid": "cyl",
+   "radius": 0.12,
+   "height": 5.2
+  },
+  {
+   "name": "dumpster",
+   "size": [
+    2.08,
+    1.28,
+    1.32
+   ],
+   "min": [
+    -1.04,
+    -0.64,
+    0.0
+   ],
+   "triangles": 96,
+   "solid": "box",
+   "box": [
+    2.1,
+    1.3,
+    1.3
+   ]
+  },
+  {
+   "name": "picnic_table",
+   "size": [
+    1.8,
+    1.88,
+    0.78
+   ],
+   "min": [
+    -0.9,
+    -0.94,
+    0.0
+   ],
+   "triangles": 108,
+   "solid": "box",
+   "box": [
+    1.9,
+    1.9,
+    0.8
+   ]
+  },
+  {
+   "name": "swing_set",
+   "size": [
+    3.4,
+    0.6,
+    2.5
+   ],
+   "min": [
+    -1.7,
+    -0.3,
+    0.0
+   ],
+   "triangles": 248,
+   "solid": "box",
+   "box": [
+    3.5,
+    0.9,
+    2.5
+   ]
+  },
+  {
+   "name": "slide",
+   "size": [
+    1.0,
+    3.12,
+    2.0
+   ],
+   "min": [
+    -0.5,
+    -1.9,
+    0.0
+   ],
+   "triangles": 148,
+   "solid": "box",
+   "box": [
+    1.2,
+    3.2,
+    2.0
+   ],
+   "centre_y": -0.5
+  },
+  {
+   "name": "seesaw",
+   "size": [
+    2.8,
+    0.36,
+    0.65
+   ],
+   "min": [
+    -1.4,
+    -0.18,
+    0.0
+   ],
+   "triangles": 48,
+   "solid": "box",
+   "box": [
+    2.9,
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "name": "container",
+   "size": [
+    6.28,
+    2.5,
+    2.62
+   ],
+   "min": [
+    -3.14,
+    -1.25,
+    0.0
+   ],
+   "triangles": 396,
+   "solid": "box",
+   "box": [
+    6.2,
+    2.5,
+    2.62
+   ]
+  },
+  {
+   "name": "barrel",
+   "size": [
+    0.63,
+    0.63,
+    0.93
+   ],
+   "min": [
+    -0.315,
+    -0.315,
+    0.0
+   ],
+   "triangles": 120,
+   "solid": "cyl",
+   "radius": 0.32,
+   "height": 0.95
+  },
+  {
+   "name": "crate",
+   "size": [
+    0.86,
+    0.86,
+    0.81
+   ],
+   "min": [
+    -0.43,
+    -0.43,
+    0.0
+   ],
+   "triangles": 84,
+   "solid": "box",
+   "box": [
+    0.86,
+    0.86,
+    0.8
+   ]
+  },
+  {
+   "name": "pallet",
+   "size": [
+    1.22,
+    1.2,
+    0.14
+   ],
+   "min": [
+    -0.61,
+    -0.6,
+    0.0
+   ],
+   "triangles": 96,
+   "solid": "box",
+   "box": [
+    1.2,
+    1.2,
+    0.14
+   ]
+  },
+  {
+   "name": "tombstone_a",
+   "size": [
+    0.6,
+    0.4,
+    0.84
+   ],
+   "min": [
+    -0.3,
+    -0.2,
+    0.0
+   ],
+   "triangles": 36,
+   "solid": "box",
+   "box": [
+    0.6,
+    0.4,
+    1.0
+   ]
+  },
+  {
+   "name": "tombstone_b",
+   "size": [
+    0.6,
+    0.4,
+    1.0
+   ],
+   "min": [
+    -0.3,
+    -0.2,
+    0.0
+   ],
+   "triangles": 36,
+   "solid": "box",
+   "box": [
+    0.6,
+    0.4,
+    1.0
+   ]
+  },
+  {
+   "name": "tombstone_c",
+   "size": [
+    0.6,
+    0.4,
+    1.6
+   ],
+   "min": [
+    -0.3,
+    -0.2,
+    0.0
+   ],
+   "triangles": 44,
+   "solid": "box",
+   "box": [
+    0.6,
+    0.4,
+    1.0
+   ]
+  },
+  {
+   "name": "rock_a",
+   "size": [
+    1.405,
+    1.58,
+    1.018
+   ],
+   "min": [
+    -0.637,
+    -0.792,
+    -0.265
+   ],
+   "triangles": 69,
+   "solid": "cyl",
+   "radius": 0.68,
+   "height": 0.66
+  },
+  {
+   "name": "rock_b",
+   "size": [
+    0.98,
+    0.937,
+    0.645
+   ],
+   "min": [
+    -0.52,
+    -0.478,
+    -0.146
+   ],
+   "triangles": 73,
+   "solid": "cyl",
+   "radius": 0.425,
+   "height": 0.42
+  },
+  {
+   "name": "rock_c",
+   "size": [
+    3.433,
+    2.909,
+    1.927
+   ],
+   "min": [
+    -1.563,
+    -1.346,
+    -0.45
+   ],
+   "triangles": 70,
+   "solid": "cyl",
+   "radius": 1.4449999999999998,
+   "height": 1.2
+  },
+  {
+   "name": "log",
+   "size": [
+    3.22,
+    0.52,
+    0.52
+   ],
+   "min": [
+    -1.6,
+    -0.26,
+    0.0
+   ],
+   "triangles": 76,
+   "solid": "box",
+   "box": [
+    3.2,
+    0.52,
+    0.52
+   ],
+   "centre_y": 0.0
+  },
+  {
+   "name": "stump",
+   "size": [
+    0.71,
+    0.68,
+    0.57
+   ],
+   "min": [
+    -0.34,
+    -0.34,
+    0.0
+   ],
+   "triangles": 84,
+   "solid": "cyl",
+   "radius": 0.34,
+   "height": 0.6
+  },
+  {
+   "name": "water_tower",
+   "size": [
+    8.6,
+    8.7,
+    22.4
+   ],
+   "min": [
+    -4.3,
+    -4.4,
+    0.0
+   ],
+   "triangles": 462,
+   "solid": "box",
+   "box": [
+    6.8,
+    6.8,
+    13.0
+   ]
+  },
+  {
+   "name": "silo",
+   "size": [
+    5.4,
+    5.45,
+    14.5
+   ],
+   "min": [
+    -2.7,
+    -2.75,
+    0.0
+   ],
+   "triangles": 342,
+   "solid": "cyl",
+   "radius": 2.7,
+   "height": 12.0
+  },
+  {
+   "name": "hay_bale",
+   "size": [
+    1.28,
+    1.4,
+    1.331
+   ],
+   "min": [
+    -0.64,
+    -0.7,
+    0.034
+   ],
+   "triangles": 120,
+   "solid": "box",
+   "box": [
+    1.3,
+    1.4,
+    1.4
+   ],
+   "centre_y": 0.0
+  },
+  {
+   "name": "hay_square",
+   "size": [
+    1.0,
+    0.47,
+    0.455
+   ],
+   "min": [
+    -0.5,
+    -0.235,
+    0.0
+   ],
+   "triangles": 36,
+   "solid": "box",
+   "box": [
+    1.0,
+    0.46,
+    0.45
+   ]
+  },
+  {
+   "name": "boat",
+   "size": [
+    3.8,
+    1.24,
+    0.42
+   ],
+   "min": [
+    -1.9,
+    -0.62,
+    0.0
+   ],
+   "triangles": 68,
+   "solid": "box",
+   "box": [
+    3.8,
+    1.3,
+    0.45
+   ]
+  },
+  {
+   "name": "dock",
+   "size": [
+    2.04,
+    6.261,
+    1.7
+   ],
+   "min": [
+    -1.02,
+    -3.061,
+    -0.8
+   ],
+   "triangles": 420,
+   "solid": "none"
+  },
+  {
+   "name": "tyres",
+   "size": [
+    0.76,
+    0.76,
+    0.59
+   ],
+   "min": [
+    -0.38,
+    -0.38,
+    0.0
+   ],
+   "triangles": 120,
+   "solid": "cyl",
+   "radius": 0.4,
+   "height": 0.6
+  },
+  {
+   "name": "trash_bags",
+   "size": [
+    1.244,
+    0.904,
+    0.527
+   ],
+   "min": [
+    -0.547,
+    -0.301,
+    -0.007
+   ],
+   "triangles": 60,
+   "solid": "none"
+  },
+  {
+   "name": "flagpole",
+   "size": [
+    1.6,
+    0.173,
+    8.2
+   ],
+   "min": [
+    -0.1,
+    -0.087,
+    0.0
+   ],
+   "triangles": 54,
+   "solid": "cyl",
+   "radius": 0.08,
+   "height": 8.0
+  },
+  {
+   "name": "gas_pump",
+   "size": [
+    0.72,
+    0.44,
+    1.7
+   ],
+   "min": [
+    -0.32,
+    -0.22,
+    0.0
+   ],
+   "triangles": 48,
+   "solid": "box",
+   "box": [
+    0.64,
+    0.44,
+    1.7
+   ]
+  }
+ ]
+}

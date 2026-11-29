@@ -28,7 +28,7 @@ var _stand_noise := FastNoiseLite.new()   # which species grow where
 
 func _init(world_plan: WorldPlan) -> void:
 	plan = world_plan
-	for kind in ["lawn", "asphalt", "footpath", "paving", "gravel", "dirt", "driveway"]:
+	for kind in ["lawn", "forest_floor", "asphalt", "footpath", "paving", "gravel", "dirt", "driveway"]:
 		_far_lin[kind] = Materials.average_linear(kind)
 	_wild_noise.seed = plan.seed_value * 31 + 7
 	_wild_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -43,8 +43,9 @@ func _init(world_plan: WorldPlan) -> void:
 # Every fixed colour the builder paints with, registered up front (the palette is frozen before worker threads start).
 static func register_palette() -> void:
 	for c in [Color(0.30, 0.31, 0.32), Color(0.9, 0.85, 0.7), Color(0.62, 0.50, 0.38), Color(0.16, 0.30, 0.18), Color(0.55, 0.12, 0.10),
-			Color(0.62, 0.60, 0.56), Color(0.09, 0.11, 0.14), Color(0.42, 0.44, 0.47), Color(0.92, 0.92, 0.86)]:
+			Color(0.62, 0.60, 0.56), Color(0.09, 0.11, 0.14), Color(0.42, 0.44, 0.47), Color(0.92, 0.92, 0.86), Color(0.84, 0.84, 0.78), Color(0.88, 0.70, 0.14)]:
 		TintPalette.index_of(c)
+	PropKit.register_palette()
 
 
 # ---- one chunk ---------------------------------------------------------------------------------------------------------------------
@@ -54,7 +55,7 @@ func build(c: Vector2i, part: int) -> Dictionary:
 
 
 func _items(c: Vector2i) -> Dictionary:
-	return plan.chunk_items.get(c, {"road_ranges": [], "nodes": [], "lots": [], "sites": [], "water": [], "bridges": []})
+	return plan.chunk_items.get(c, {"road_ranges": [], "nodes": [], "lots": [], "sites": [], "water": [], "bridges": [], "props": [], "wires": []})
 
 
 func _build_far(c: Vector2i) -> Dictionary:
@@ -77,6 +78,7 @@ func _build_far(c: Vector2i) -> Dictionary:
 			for t: Dictionary in _empty_trees(lot, rng):
 				_add_tree(out, mm, t.kind, t.pos, t.yaw, t.scale, true)
 	_road_trees(items, out, mm, true)
+	_props_far(out, items)
 	for p: Dictionary in _wild_plants(c, false):
 		_add_tree(out, mm, p.kind, p.pos, p.yaw, p.scale, true)
 	# one impostor mesh per chunk: the cone if most of its trees are conifers, the ball otherwise
@@ -116,12 +118,16 @@ func _build_near(c: Vector2i) -> Dictionary:
 	var mm := {}                           # tree kind -> Array of Transform3D, "grass" -> Array
 	_terrain(c, out, false)
 	_roads(c, out, items, false)
+	_road_markings(out, items)
 	_water(c, out, items, false)
 	_bridges(items, out, false)
 	for id: int in items.lots:
 		_lot(plan.lots[id], out, mm)
 	_road_props(c, out, items, mm)
 	_wild(c, out, mm)
+	_props_near(out, items)
+	_wires(out, items)
+	_sites(out, items)
 	_finish_mms(mm, out)
 	var tris := 0
 	out["meshes"] = []
@@ -235,7 +241,28 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 # Shade and leaf litter: the ground darkens and turns less yellow under dense cover.
 func _floor_tint(x: float, z: float) -> Color:
 	var f := plan.forest_at(x, z)
-	return Color(1.0, 1.0, 1.0).lerp(Color(0.62, 0.7, 0.55), f)
+	return Color(1.0, 1.0, 1.0).lerp(Color(0.8, 0.86, 0.74), f)
+
+
+# Is this point under the lake? (the lake's footprint in the occupancy grid is smaller than its water, so plants and rocks check the level too)
+func _underwater(x: float, z: float, y: float) -> bool:
+	if plan.lake.is_empty():
+		return false
+	return y < float(plan.lake.level) + 0.3 and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r)
+
+
+# How much of the terrain at this point is earth and leaf litter rather than lawn (0..1): deep in woods, on steep ground, and by the water.
+func _earth_at(x: float, z: float, ny: float) -> float:
+	var earth := plan.forest_at(x, z) * 0.9
+	var tan_slope := sqrt(maxf(1.0 - ny * ny, 0.0)) / maxf(ny, 0.05)
+	earth = maxf(earth, Geo.smoothstep01((tan_slope - 0.2) / 0.3) * 0.85)
+	var creek := plan.creek_distance(Vector2(x, z))
+	if creek < 12.0:
+		earth = maxf(earth, 0.75 * (1.0 - Geo.smoothstep01((creek - float(plan.creek.half) - 1.0) / 6.0)))
+	if not plan.lake.is_empty() and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r):
+		var h := plan.terrain.height(x, z)
+		earth = maxf(earth, 0.85 * Geo.smoothstep01((float(plan.lake.level) + 1.4 - h) / 1.4))
+	return earth
 
 
 func _painter(surface: String, p: Vector3) -> Color:
@@ -281,6 +308,97 @@ func _roads(_c: Vector2i, out: Dictionary, items: Dictionary, far: bool) -> void
 		faces.append_array(rb.walkable_faces())
 		_batch(out.ground, key).append_batch(rb)
 	out.ground_walk = faces
+
+
+# ---- road markings -------------------------------------------------------------------------------------------------------------------
+
+const MARK_WHITE := Color(0.84, 0.84, 0.78)
+const MARK_YELLOW := Color(0.88, 0.70, 0.14)
+const MARK_LIFT := 0.03                    # paint sits this far above the asphalt (a smaller step z-fights at distance)
+
+
+# Lines along a kind of road: [lateral offset from the centre line, width, dash period (0 = solid), painted length per period, colour].
+# Offsets are measured along the road's "left" vector, which in this world's coordinates is the right-hand side of the direction of travel.
+static func _marking_lines(kind: String) -> Array:
+	var h := RoadProfiles.half_of(kind)
+	match kind:
+		"arterial":
+			return [[0.12, 0.12, 0.0, 0.0, "y"], [-0.12, 0.12, 0.0, 0.0, "y"], [h - 0.3, 0.14, 0.0, 0.0, "w"], [-(h - 0.3), 0.14, 0.0, 0.0, "w"],
+				[h * 0.5, 0.12, 12.0, 4.0, "w"], [-h * 0.5, 0.12, 12.0, 4.0, "w"]]
+		"collector":
+			return [[0.0, 0.12, 12.0, 4.0, "y"], [h - 0.3, 0.12, 0.0, 0.0, "w"], [-(h - 0.3), 0.12, 0.0, 0.0, "w"]]
+		"main":
+			return [[0.12, 0.12, 0.0, 0.0, "y"], [-0.12, 0.12, 0.0, 0.0, "y"], [3.8, 0.12, 0.0, 0.0, "w"], [-3.8, 0.12, 0.0, 0.0, "w"]]
+	return []
+
+
+func _road_markings(out: Dictionary, items: Dictionary) -> void:
+	var batch := _batch(out.ground, "painted")
+	var tints := {"w": TintPalette.index_of(MARK_WHITE), "y": TintPalette.index_of(MARK_YELLOW)}
+	for range_info: Array in items.road_ranges:
+		var r: Dictionary = plan.net.roads[range_info[0]]
+		var secs: PackedFloat32Array = r.sec_s
+		var count := secs.size()
+		if count < 2:
+			continue
+		var k0: int = range_info[1]
+		var k1: int = mini(range_info[2], count - 1)
+		for line: Array in _marking_lines(r.kind):
+			_marking_line(batch, r, secs[k0], secs[k1], float(line[0]), float(line[1]), float(line[2]), float(line[3]), tints[line[4]])
+		# where the road ends at a junction: a zebra crossing on the big roads, a stop line where this road gives way
+		for end in 2:
+			if (end == 0 and k0 != 0) or (end == 1 and k1 != count - 1):
+				continue
+			var node: Dictionary = plan.net.nodes[r.a if end == 0 else r.b]
+			if node.edges.size() < 3 or r.kind in ["path", "track", "alley", "lane"]:
+				continue
+			var half: float = RoadProfiles.half_of(r.kind)
+			var away := 1.0 if end == 0 else -1.0                   # which way along s leads away from the junction
+			var s_edge: float = secs[0] if end == 0 else secs[count - 1]
+			var stripes: bool = r.kind in ["arterial", "collector", "main"]
+			if stripes:
+				var u := -half + 0.7
+				while u <= half - 0.7:
+					_mark_rect(batch, r, s_edge + away * 0.7, s_edge + away * 3.7, u - 0.25, u + 0.25, tints.w)
+					u += 1.0
+			if plan.net.gives_way(r.id, node.id):
+				# the approaching lane is the right-hand one for traffic heading to the junction
+				var sign := -1.0 if end == 0 else 1.0
+				var s_line := s_edge + away * (4.6 if stripes else 1.0)
+				_mark_rect(batch, r, s_line, s_line + away * 0.5, minf(sign * 0.2, sign * (half - 0.3)), maxf(sign * 0.2, sign * (half - 0.3)), tints.w)
+
+
+# A painted line along the road between arc lengths s_lo and s_hi, solid or dashed.
+func _marking_line(batch: MeshBatch, r: Dictionary, s_lo: float, s_hi: float, off: float, width: float, period: float, paint: float, tint: int) -> void:
+	var pieces := []
+	if period <= 0.0:
+		pieces.append([s_lo, s_hi])
+	else:
+		var n0 := int(floor(s_lo / period)) - 1
+		var n1 := int(ceil(s_hi / period)) + 1
+		for n in range(n0, n1 + 1):
+			var lo := maxf(float(n) * period, s_lo)
+			var hi := minf(float(n) * period + paint, s_hi)
+			if hi - lo > 0.1:
+				pieces.append([lo, hi])
+	for piece: Array in pieces:
+		var s := float(piece[0])
+		while s < float(piece[1]) - 0.01:
+			var e := minf(s + 3.0, float(piece[1]))
+			_mark_rect(batch, r, s, e, off - width * 0.5, off + width * 0.5, tint)
+			s = e
+
+
+# One painted rectangle on the road surface: from arc length s_a to s_b, between lateral offsets o_a and o_b from the centre line.
+func _mark_rect(batch: MeshBatch, r: Dictionary, s_a: float, s_b: float, o_a: float, o_b: float, tint: int) -> void:
+	var corners := []
+	for s: float in [s_a, s_b]:
+		var p := Geo.point_at(r.pts, r.cum, s)
+		var left := Geo.left_of(Geo.tangent_at(r.pts, r.cum, s, 1.5))
+		var y := plan.net.height_at(r.id, s) + MARK_LIFT
+		corners.append([Vector3(p.x + left.x * o_a, y, p.y + left.y * o_a), Vector3(p.x + left.x * o_b, y, p.y + left.y * o_b)])
+	batch.add_quad([corners[0][0], corners[0][1], corners[1][1], corners[1][0]], Vector3.UP,
+		[Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)], Color.WHITE, tint)
 
 
 # ---- water and bridges -----------------------------------------------------------------------------------------------------------------
@@ -630,6 +748,9 @@ func _building(lot: Dictionary, out: Dictionary) -> void:
 	var fence_tint := TintPalette.index_of(Color(0.62, 0.50, 0.38))
 	for f: Array in lot.get("fence", []):
 		_fence(out, f[0], f[1], h, fence_tint)
+	# farms have post-and-rail fences along the road instead of privacy fences
+	if lot.get("zone", "") == "farm":
+		_rail_fence(lot, out)
 	# the bin
 	if lot.has("bin"):
 		var bp: Vector2 = lot.bin
@@ -637,6 +758,47 @@ func _building(lot: Dictionary, out: Dictionary) -> void:
 		props.add_box(Vector3(bp.x, h + 0.52, bp.y), Vector3(0.58, 1.0, 0.72), float(lot.yaw), Color.WHITE, TintPalette.index_of(Color(0.16, 0.30, 0.18)))
 		props.add_box(Vector3(bp.x, h + 1.05, bp.y), Vector3(0.62, 0.06, 0.76), float(lot.yaw), Color.WHITE, TintPalette.index_of(Color(0.55, 0.12, 0.10)))
 		out.solid.append({"shape": _box_shape(Vector3(0.58, 1.0, 0.72)), "xf": Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(bp.x, h + 0.52, bp.y))})
+
+
+# A post-and-rail fence along a lot's road frontage, with a gap for the gate where the drive is.
+func _rail_fence(lot: Dictionary, out: Dictionary) -> void:
+	var quad: PackedVector2Array = lot.quad
+	var a := quad[0]
+	var b := quad[1]
+	var length := a.distance_to(b)
+	if length < 6.0:
+		return
+	var dir := (b - a) / length
+	var batch := _batch(out.props, "painted")
+	var tint := TintPalette.index_of(PropKit.COLOURS["p_wood"])
+	var gate := Vector2(1e9, 1e9)
+	var drive: Dictionary = lot.drive
+	if not drive.is_empty():
+		var origin: Vector2 = lot.origin
+		var front_pt: Vector2 = origin + (lot.face as Vector2) * float(lot.setback)
+		gate = front_pt + (lot.xaxis as Vector2) * float(drive.x)
+	var seg := 2.6
+	var count := int(floor(length / seg))
+	var yaw := atan2(-dir.y, dir.x)
+	for i in range(count + 1):
+		var p0 := a + dir * (i * seg)
+		var py := plan.terrain.height(p0.x, p0.y)
+		if p0.distance_to(gate) > 3.0:
+			batch.add_box(Vector3(p0.x, py + 0.65, p0.y), Vector3(0.13, 1.3, 0.13), 0.0, Color.WHITE, tint)
+		if i < count:
+			var p1 := a + dir * ((i + 1) * seg)
+			var mid := (p0 + p1) * 0.5
+			if mid.distance_to(gate) < 3.4:
+				continue
+			var py1 := plan.terrain.height(p1.x, p1.y)
+			var pitch := atan2(py1 - py, seg)
+			for rail_h: float in [0.55, 1.05]:
+				var y_mid := (py + py1) * 0.5 + rail_h
+				var rail_xf := Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3(0, 0, 1), pitch), Vector3(mid.x, y_mid, mid.y))
+				var rail := MeshBatch.new()
+				rail.add_box(Vector3.ZERO, Vector3(seg, 0.09, 0.07), 0.0, Color.WHITE, tint)
+				batch.append_mesh({"v": rail.verts, "n": rail.normals, "uv": rail.uvs, "c": rail.colors, "i": rail.indices, "uv2": rail.uv2s}, rail_xf, tint)
+			out.solid.append({"shape": _box_shape(Vector3(seg, 1.2, 0.1)), "xf": Transform3D(Basis(Vector3.UP, yaw), Vector3(mid.x, (py + py1) * 0.5 + 0.6, mid.y))})
 
 
 # A flat rectangle of ground-level paving: centred on `centre` across `axis` (half width hw), running `length` metres in `dir`.
@@ -934,6 +1096,42 @@ func _pick_species(weighted: Array, x: float, z: float, roll: float) -> String:
 	return (weighted[weighted.size() - 1] as Array)[0]
 
 
+# Rocks (more on slopes and by the creek), fallen logs and stumps in the woods: at most one thing per cell, from the cell's own hash.
+func _wild_prop(_c: Vector2i, cx: int, cz: int, mx: float, mz: float, out: Dictionary, batch: MeshBatch) -> void:
+	if absf(mx) > WorldPlan.HALF - 4.0 or absf(mz) > WorldPlan.HALF - 4.0:
+		return
+	var roll := Geo.hash01(cx, cz, 201)
+	if roll > 0.06:
+		return
+	var x := (cx + 0.15 + 0.7 * Geo.hash01(cx, cz, 203)) * WILD_CELL
+	var z := (cz + 0.15 + 0.7 * Geo.hash01(cx, cz, 205)) * WILD_CELL
+	if plan.occ.has(x, z, OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR):
+		return
+	if _underwater(x, z, plan.terrain.height(x, z)):
+		return
+	var forest := plan.forest_at(x, z)
+	var slope := plan.terrain.slope(x, z, 3.0)
+	var kind := ""
+	var scale := 1.0
+	var pick := roll / 0.06
+	if pick < 0.12 + minf(slope * 1.2, 0.3) + (0.1 if plan.creek_distance(Vector2(x, z)) < 14.0 else 0.0):
+		var r := Geo.hash01(cx, cz, 207)
+		kind = "rock_a" if r < 0.45 else ("rock_b" if r < 0.8 else "rock_c")
+		scale = 0.7 + 0.8 * Geo.hash01(cx, cz, 209)
+	elif forest > 0.3 and pick < 0.62:
+		kind = "log"
+		scale = 0.8 + 0.4 * Geo.hash01(cx, cz, 209)
+	elif forest > 0.3 and pick < 0.9:
+		kind = "stump"
+		scale = 0.8 + 0.5 * Geo.hash01(cx, cz, 209)
+	else:
+		return
+	var yaw := Geo.hash01(cx, cz, 211) * TAU
+	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale), Vector3(x, plan.terrain.height(x, z), z))
+	PropKit.add(batch, kind, xf, -1)
+	_prop_collision(out, kind, xf, scale)
+
+
 # The near part: every wild plant built into the chunk's one foliage mesh (a whole wood is a single draw call), trunks you can bump into,
 # and some tufts of long grass, thicker in the meadows.
 func _wild(c: Vector2i, out: Dictionary, mm: Dictionary) -> void:
@@ -947,12 +1145,14 @@ func _wild(c: Vector2i, out: Dictionary, mm: Dictionary) -> void:
 				out.solid.append({"shape": _cylinder_shape(radius), "xf": Transform3D(Basis(), (p.pos as Vector3) + Vector3(0, 1.5, 0))})
 	var cells := int(CS / WILD_CELL)
 	var occ := plan.occ
+	var prop_batch := _batch(out.props, "painted")
 	for jz in cells:
 		for jx in cells:
 			var cx := c.x * cells + jx
 			var cz := c.y * cells + jz
 			var mx := (cx + 0.5) * WILD_CELL
 			var mz := (cz + 0.5) * WILD_CELL
+			_wild_prop(c, cx, cz, mx, mz, out, prop_batch)
 			var g := plan.grass_density_at(mx, mz)
 			if g < 0.05 or occ.has(mx, mz, OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR):
 				continue
@@ -960,7 +1160,100 @@ func _wild(c: Vector2i, out: Dictionary, mm: Dictionary) -> void:
 			for k in count:
 				var gx := (cx + Geo.hash01(cx, cz, 123 + k * 2)) * WILD_CELL
 				var gz := (cz + Geo.hash01(cx, cz, 124 + k * 2)) * WILD_CELL
-				_add_grass(mm, Vector3(gx, plan.terrain.height(gx, gz), gz), 0.8 + 0.7 * Geo.hash01(cx, cz, 131 + k), Geo.hash01(cx, cz, 137 + k) * TAU)
+				var gy := plan.terrain.height(gx, gz)
+				if _underwater(gx, gz, gy):
+					continue
+				_add_grass(mm, Vector3(gx, gy, gz), 0.8 + 0.7 * Geo.hash01(cx, cz, 131 + k), Geo.hash01(cx, cz, 137 + k) * TAU)
+
+
+# ---- props, wires, sand -----------------------------------------------------------------------------------------------------------------
+
+# The things placed by rule in the plan (PropPlacer): merged into the chunk's "painted" mesh, each with the collision it should have.
+func _props_near(out: Dictionary, items: Dictionary) -> void:
+	var batch := _batch(out.props, "painted")
+	var lamp_tint := TintPalette.index_of(Color(0.30, 0.31, 0.32))
+	var head_tint := TintPalette.index_of(Color(0.9, 0.85, 0.7))
+	for i: int in items.props:
+		var pr: Dictionary = plan.props[i]
+		var pos: Vector3 = pr.p
+		var yaw: float = pr.y
+		if pr.k == "lamp":
+			_lamp(out, batch, Vector2(pos.x, pos.z), pos.y, Vector2(sin(yaw), cos(yaw)), lamp_tint, head_tint)
+			continue
+		var xf := Transform3D(Basis(Vector3.UP, yaw), pos)
+		PropKit.add(batch, pr.k, xf, pr.t)
+		_prop_collision(out, pr.k, xf, 1.0)
+
+
+# The tall landmarks (water towers, silos) are part of the far-away version of the chunk too.
+func _props_far(out: Dictionary, items: Dictionary) -> void:
+	for i: int in items.props:
+		var pr: Dictionary = plan.props[i]
+		if pr.far:
+			PropKit.add(out.far_arch, pr.k, Transform3D(Basis(Vector3.UP, float(pr.y)), pr.p), pr.t)
+
+
+func _prop_collision(out: Dictionary, kind: String, xf: Transform3D, scale: float) -> void:
+	var e: Dictionary = PropKit.info.get(kind, {})
+	match e.get("solid", "none"):
+		"box":
+			var b: Variant = PropKit.box_of(kind)
+			if b != null:
+				var size: Vector3 = (b as Array)[1]
+				var centre: Vector3 = (b as Array)[0]
+				out.solid.append({"shape": _box_shape(size * scale), "xf": xf * Transform3D(Basis(), centre * scale)})
+		"cyl":
+			var h: float = float(e.height) * scale
+			out.solid.append({"shape": _cylinder_shape_hr(float(e.radius) * scale, h), "xf": Transform3D(Basis(), xf.origin + Vector3(0.0, h * 0.5, 0.0))})
+
+
+# Overhead wires: thin crossed ribbons, so they show from every side with no transparency.
+func _wires(out: Dictionary, items: Dictionary) -> void:
+	var batch := _batch(out.props, "painted")
+	var tint := TintPalette.index_of(PropKit.COLOURS["p_dark"])
+	for i: int in items.wires:
+		var pts: PackedVector3Array = plan.wires[i].pts
+		for k in pts.size() - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			var dir := (b - a).normalized()
+			var side := dir.cross(Vector3.UP).normalized() * 0.025
+			var up := Vector3.UP * 0.025
+			for ribbon: Array in [[side, Vector3.UP], [up, side.normalized()]]:
+				var off: Vector3 = ribbon[0]
+				var n: Vector3 = ribbon[1]
+				var corners := [a - off, a + off, b + off, b - off]
+				batch.add_quad(corners, n, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)], Color.WHITE, tint)
+				batch.add_quad([corners[3], corners[2], corners[1], corners[0]], -n, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)], Color.WHITE, tint)
+
+
+# Sand under the playgrounds: a disc following the ground.
+func _sites(out: Dictionary, items: Dictionary) -> void:
+	for sid: int in items.sites:
+		var site: Dictionary = plan.sites[sid]
+		if site.kind != "sand":
+			continue
+		var centre: Vector2 = site.pos
+		var radius: float = site.radius
+		var batch := _batch(out.ground, "sand")
+		var rings := 3
+		var segments := 24
+		var base := batch.vertex_count()
+		var cy := plan.terrain.height(centre.x, centre.y) + 0.03
+		batch.vertex(Vector3(centre.x, cy, centre.y), Vector3.UP, centre, Color.WHITE)
+		for ring in range(1, rings + 1):
+			var rr := radius * float(ring) / rings
+			for k in segments:
+				var q := centre + Vector2.from_angle(TAU * k / segments) * rr
+				batch.vertex(Vector3(q.x, plan.terrain.height(q.x, q.y) + 0.03, q.y), Vector3.UP, q, Color.WHITE)
+		for k in segments:
+			var k2 := (k + 1) % segments
+			batch.tri_facing(base, base + 1 + k, base + 1 + k2, Vector3.UP)
+			for ring in range(1, rings):
+				var a := base + 1 + (ring - 1) * segments
+				var b := base + 1 + ring * segments
+				batch.tri_facing(a + k, b + k, b + k2, Vector3.UP)
+				batch.tri_facing(a + k, b + k2, a + k2, Vector3.UP)
 
 
 # One tree. Far: a stand-in scaled to the tree's size. Near: an instance of its model, plus a trunk to bump into.
@@ -1021,6 +1314,17 @@ func _box_shape(size: Vector3) -> BoxShape3D:
 		var s := BoxShape3D.new()
 		s.size = size
 		_shapes[key] = s
+	return _shapes[key]
+
+
+func _cylinder_shape_hr(radius: float, height: float) -> CylinderShape3D:
+	var r := snappedf(radius, 0.04)
+	var key := "c%.2f/%.1f" % [r, snappedf(height, 0.2)]
+	if not _shapes.has(key):
+		var sh := CylinderShape3D.new()
+		sh.radius = r
+		sh.height = maxf(height, 0.1)
+		_shapes[key] = sh
 	return _shapes[key]
 
 

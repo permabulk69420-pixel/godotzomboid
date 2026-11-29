@@ -67,6 +67,7 @@ func _ready() -> void:
 	Materials.average_linear("lawn")              # reads the material list now, on the main thread, before workers need it
 	TreeKit.load_all()
 	VegKit.make()
+	PropKit.load_all()
 	_plan_task = WorkerThreadPool.add_task(_plan_job)
 
 
@@ -113,7 +114,29 @@ func _process(delta: float) -> void:
 
 # ---- preparing ---------------------------------------------------------------------------------------------------------------------------
 
+# Four invisible walls round the edge of the map (the land and the roads end there; the walls keep you from walking off).
+func _add_edge_walls() -> void:
+	var half := WorldPlan.HALF
+	var thick := 6.0
+	var length := half * 2.0 + 20.0
+	var body := StaticBody3D.new()
+	body.name = "EdgeWalls"
+	body.collision_layer = SOLID_LAYER
+	body.collision_mask = 0
+	for side in 4:
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		var along_x := side < 2
+		shape.size = Vector3(length, 80.0, thick) if along_x else Vector3(thick, 80.0, length)
+		cs.shape = shape
+		var d := half + thick * 0.5 - 2.5
+		cs.position = Vector3(0.0, 30.0, -d if side == 0 else d) if along_x else Vector3(-d if side == 2 else d, 30.0, 0.0)
+		body.add_child(cs)
+	add_child(body)
+
+
 func _begin_prepare() -> void:
+	_add_edge_walls()
 	var keys := {}
 	for lot: Dictionary in plan.lots:
 		if lot.building != "":

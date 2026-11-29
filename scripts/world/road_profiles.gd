@@ -39,6 +39,10 @@ const PROFILES := {
 }
 
 
+# How important a road is: traffic on a road of lower rank gives way at a junction (and equals give way to each other on small streets).
+const RANK := {"arterial": 4, "main": 3, "collector": 3, "local": 2, "service": 2, "lane": 1, "alley": 0, "path": 0, "track": 0}
+
+
 static func get_profile(kind: String) -> Dictionary:
 	return PROFILES[kind]
 

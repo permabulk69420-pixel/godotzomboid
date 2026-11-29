@@ -238,8 +238,8 @@ func _build_environment() -> void:
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.30, 0.47, 0.72)
 	sky_material.sky_horizon_color = Color(0.86, 0.78, 0.68)
-	sky_material.ground_horizon_color = Color(0.60, 0.56, 0.50)
-	sky_material.ground_bottom_color = Color(0.30, 0.28, 0.25)
+	sky_material.ground_horizon_color = Color(0.76, 0.71, 0.63)      # close to the fog's colour, so past the last far chunk the land fades into haze
+	sky_material.ground_bottom_color = Color(0.50, 0.47, 0.42)
 	sky_material.sun_angle_max = 20.0
 	var sky := Sky.new()
 	sky.sky_material = sky_material

@@ -89,6 +89,22 @@ func _add(name: String, from: Vector3, to: Vector3, rig: Variant = null) -> void
 		shots.append({"name": name, "from": from, "to": to, "rig": rig if rig != null else from})
 
 
+# A view of the nth prop of a kind, from `dist` metres in front of it, `lift` metres above the ground there.
+func _add_at_prop(name: String, kind: String, nth: int, dist: float, lift: float, look_up: float = 1.0) -> void:
+	var count := 0
+	for p: Dictionary in world.plan.props:
+		if p.k != kind:
+			continue
+		if count == nth:
+			var pos: Vector3 = p.p
+			var fwd := Vector3(sin(float(p.y)), 0.0, cos(float(p.y)))
+			var from := pos + fwd * dist
+			from.y = _ground(from.x, from.z) + lift
+			_add(name, from, pos + Vector3(0.0, look_up, 0.0))
+			return
+		count += 1
+
+
 func _plan_shots() -> void:
 	var plan := world.plan
 	_add("street_start", _eye(-70, 1.5), _eye(-40, 1.5, 1.4))
@@ -132,6 +148,23 @@ func _plan_shots() -> void:
 	_add("far_vista_south", _eye(-60, 160, 8.0), _eye(-60, 400, 4.0))
 	_add("industrial", _eye(340, 280), _eye(340, 420, 1.5))
 	_add("aerial_world", Vector3(40, 380, 320), Vector3(40, 0, -60))
+	# props
+	_add_at_prop("prop_stop", "stop_sign", 5, 9.0, 1.7, 2.0)
+	_add_at_prop("prop_light", "traffic_light", 1, 12.0, 1.7, 3.0)
+	_add_at_prop("prop_pole", "utility_pole", 6, 16.0, 1.7, 6.0)
+	_add_at_prop("prop_mailbox", "mailbox", 10, 6.0, 1.7, 1.0)
+	_add_at_prop("prop_swing", "swing_set", 0, 10.0, 1.7, 1.2)
+	_add_at_prop("prop_container", "container", 3, 14.0, 1.7, 1.5)
+	_add_at_prop("prop_grave", "tombstone_a", 4, 8.0, 1.7, 0.6)
+	_add_at_prop("prop_silo", "silo", 1, 30.0, 1.7, 7.0)
+	_add_at_prop("prop_tower", "water_tower", 0, 60.0, 1.7, 15.0)
+	_add_at_prop("prop_bus", "bus_stop", 1, 9.0, 1.7, 1.2)
+	_add_at_prop("prop_dumpster", "dumpster", 2, 9.0, 1.7, 0.8)
+	# road markings
+	_add("marks_main", _eye(300, -22, 1.7), _eye(340, -22, 0.6))
+	_add("marks_wedge", _eye(318, -8, 3.5), _eye(318, -22, 0.0))
+	_add("marks_junction", _eye(-60, -176, 1.7), _eye(-70, -166, 0.4))
+	_add("marks_arterial", _eye(20, -166, 1.7), _eye(80, -166, 0.6))
 	# hillside junctions (the ground must follow the road surface)
 	_add("junction_hill", _eye(-300, -250, 2.5), _eye(-327, -271, 0.5))
 	_add("junction_hill2", _eye(-355, -300, 2.5), _eye(-340, -301, 0.5))

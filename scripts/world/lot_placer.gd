@@ -204,6 +204,8 @@ static func _try_lot(plan: WorldPlan, ctx: Dictionary, key: String, entry: Dicti
 		var dir_x := 1.0 if rng.randf() < 0.5 else -1.0
 		drive = {"x": (max_x + 2.2) if dir_x > 0.0 else (min_x - 2.2), "width": 3.0, "length": setback + 6.0}
 	lot["drive"] = drive
+	if not drive.is_empty():
+		plan.keepouts.append({"p": front_pt + xaxis * (dxo + float(drive.x)), "r": float(drive.width) * 0.5 + 1.2})
 	lot["door_x"] = float(entry.get("door_x", 0.0))
 	lot["path_len"] = setback - maxf(max_z, 0.0)
 	var bin_side := 1.0 if rng.randf() < 0.5 else -1.0
