@@ -36,7 +36,9 @@ inventory or survival systems exist yet; add them on top of this world, don't re
   CI also runs the main scene headless for 300 frames and fails on any SCRIPT ERROR). `world_plan` (reproducibility, roads connected and
   clear of each other, buildings inside their lots and level, props), `world_chunks` (builds a chunk of every kind of place, far and near;
   geometry budgets, collision, reproducibility, no seams in the ground), `world_stream` (runs the streaming world, jumps around the map,
-  rays down and sideways must hit ground, floors and walls), `hands`. They take about 2 minutes together.
+  rays down and sideways must hit ground, floors and walls), `building_walk` (a body like the player's walks into every kind of building through
+  its front door, up its stairs to the top storey, and over its floors: no sealed rooms, no furniture across a doorway), `hands`. They take
+  about 4 minutes together.
 - Keep notes and scratch files out of the repo. No README files.
 
 ## The world
@@ -123,6 +125,10 @@ with this world.
 - The occupancy grid is 2 m: start free-run probes >= 2.5 m out. LOD hulls must be baked separately from the exterior (coplanar = black AO).
 - Specular on the plain far-tree material made backlit stand-ins glare white: `far_tree` has no specular.
 - Paint/markings 3 cm over the asphalt: a smaller step z-fights at 100 m.
+- A blueprint's `connect(level, a, b, at, ...)` cuts a doorway only where rooms `a` and `b` really share a wall at `at`; if they do not, it silently
+  cuts nothing (a bedroom was sealed that way). Furniture of the ordinary rooms goes through `put(..., clear=True)`, which skips anything in a
+  doorway's 0.85 m approach lane. Stairs arriving at a wall without a doorway on the landing, shelves behind a doorway, a flat reachable only
+  through a missing door: run `tests/building_walk.gd` after changing a blueprint, and read its "biggest stretch" lines.
 
 ## Current state
 - The world: old suburb grid with alleys, cul-de-sac suburb and estates on the north-west ridge, church hill with graveyard and water tower, downtown

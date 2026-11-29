@@ -18,6 +18,7 @@ const NEED_IN := 1.0                  # and must end at least this far behind it
 const CELL := 0.15                    # the search for the way around works on a grid this fine (finer than the slack in a narrow doorway)
 const SCAN := 0.3                     # floor spots to check are this far apart
 const BLOCK := 0.75                   # and count as in reach if a person can stand within about this far
+const MAX_POCKET := 44                # an unreachable stretch of floor of up to this many spots (about 4 m2) is a corner behind furniture, not a sealed room
 const STOREY_MIN := 2.8               # a storey is at least this much higher than the one below
 const NO_STAIRS := ["church_a", "town_hall_a"]       # more than one level, but the belfry and the clock tower are only there to be looked at from outside
 
@@ -119,6 +120,7 @@ func _walk_in(index: int) -> void:
 	var z := START_OUT
 	var feet := 0.0
 	var stopped := false
+	var entered: Array = []                              # where the walk was when it first got NEED_IN behind the facade
 	for step in 160:
 		var f := _floor_under(x, z, feet)
 		if not is_nan(f):
@@ -139,9 +141,11 @@ func _walk_in(index: int) -> void:
 		if (body.global_position - start).length() < 0.002:
 			stopped = true
 			break
+		if entered.is_empty() and z <= -NEED_IN:
+			entered = [x, z, feet]
 		if z < -NEED_IN - 1.5:
 			break
-	ends[index] = [x, z, feet]
+	ends[index] = entered if not entered.is_empty() else [x, z, feet]
 	print("building_walk: %-16s door at x=%5.2f  got %5.2f m behind the facade%s" % [key, door, -z, " (stopped)" if stopped else ""])
 	check(-z >= NEED_IN, "%s: a person cannot walk in through the front door (stopped %.2f m from the facade, wanted %.1f m in)" % [key, -z, NEED_IN])
 
@@ -190,8 +194,7 @@ func _explore(index: int) -> void:
 	for q: Vector3 in queue:
 		reached[Vector3i(int(floor(q.x / BLOCK)), int(floor(q.z / BLOCK)), int(round(q.y / 0.5)))] = true
 	var floor_cells := 0
-	var stranded := 0
-	var first_stranded := ""
+	var out_of_reach := {}                                              # floor spots with nowhere to stand nearby: Vector2i -> true
 	var inside_lo := Vector2(origin_x + float(entry.get("min_x", 0.0)) + 0.3, float(entry.get("min_z", -20.0)) + 0.6)
 	var inside_hi := Vector2(origin_x + float(entry.get("max_x", 20.0)) - 0.3, -0.3)
 	var gx0 := int(ceil(inside_lo.x / SCAN))
@@ -207,13 +210,48 @@ func _explore(index: int) -> void:
 				var f := _floor_under(fx, fz, h)
 				if is_nan(f) or absf(f - h) > 0.1:
 					continue                                    # no floor at this level here (a stairwell, or outside the walls)
+				if _walkable_above(fx, fz, h) or _inside_solid(fx, fz, h):
+					continue                                    # under a flight of stairs, or inside a shelf or a table: no room to stand
 				floor_cells += 1
 				if not _near_reached(reached, fx, fz, int(round(h / 0.5))):
-					stranded += 1
-					if first_stranded == "":
-						first_stranded = "x %.1f, y %.1f, %.2f m up" % [fx - origin_x, -fz, h]
-	print("building_walk: %-16s %d floor spots, %d out of reach%s" % [key, floor_cells, stranded, "" if stranded == 0 else " (the first at " + first_stranded + ")"])
-	check(float(stranded) <= 0.01 * float(floor_cells), "%s: part of the floor cannot be reached on foot (%d of %d floor spots, the first at %s)" % [key, stranded, floor_cells, first_stranded])
+					out_of_reach[Vector3i(gx, gz, level)] = true
+	# stretches of unreachable floor: the biggest is what matters
+	var biggest := 0
+	var biggest_at := ""
+	var done := {}
+	for spot: Vector3i in out_of_reach:
+		if done.has(spot):
+			continue
+		var stack: Array = [spot]
+		done[spot] = true
+		var size := 0
+		while not stack.is_empty():
+			var cur: Vector3i = stack.pop_back()
+			size += 1
+			for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+				var nb := cur + d
+				if out_of_reach.has(nb) and not done.has(nb):
+					done[nb] = true
+					stack.append(nb)
+		if size > biggest:
+			biggest = size
+			biggest_at = "x %.1f, y %.1f, %.2f m up" % [float(spot.x) * SCAN - origin_x, -float(spot.y) * SCAN, 0.15 + float(spot.z) * 2.9]
+	print("building_walk: %-16s %d floor spots, %d out of reach, the biggest stretch %d%s" % [key, floor_cells, out_of_reach.size(), biggest,
+		"" if biggest == 0 else " (near " + biggest_at + ")"])
+	check(biggest <= MAX_POCKET, "%s: a part of the floor cannot be reached on foot (%d spots in one stretch, near %s)" % [key, biggest, biggest_at])
+
+
+# Is this spot under a block of furniture, a shelf or a table? (A ray down onto it from above meets the solid's top; nothing else in these
+# buildings is solid overhead, the ceilings are not.)
+func _inside_solid(x: float, z: float, h: float) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(Vector3(x, h + 3.5, z), Vector3(x, h + 0.05, z), SOLID_LAYER)
+	return not root.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+# Is there a floor (a stair's ramp) between 0.1 and 2.0 m above this spot? Then nobody can stand here.
+func _walkable_above(x: float, z: float, h: float) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(Vector3(x, h + 0.1, z), Vector3(x, h + 2.0, z), WALK_LAYER)
+	return not root.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 
 # Is there somewhere the person reached close to this floor spot (the block it is in or the ones around it), at about the same height?

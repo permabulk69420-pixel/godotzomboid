@@ -135,8 +135,8 @@ def twostorey_a(seed, mirror=False, ridge="x", cladding=("siding", "brick", "stu
     b.connect(g, "hall", "kitchen", 7.2, 1.0)
     b.connect(g, "hall", "den", 2.4, 1.0)
     b.connect(g, "hall", "stairs", 8.7, 0.9)
-    b.connect(g, "stairs", "utility", 6.2, 0.9)
-    b.connect(u, "corridor", "master", 2.6, 0.9)
+    b.connect(g, "den", "utility", (xs[3] + xs[4]) / 2, 0.9)           # not from the stair room: its floor under the flight cannot be walked
+    b.connect(u, "landing", "master", 2.6, 0.9)                        # (it was named for the corridor, which only touches the master bedroom by 0.3 m: no door was cut)
     b.connect(u, "corridor", "bed2", 7.2, 0.9)
     b.connect(u, "landing", "bed3", 2.4, 0.9)
     b.connect(u, "bath", "bed3", (xs[3] + xs[4]) / 2, 0.9)
@@ -214,18 +214,18 @@ def apartment(seed, storeys=3, length=22.0, depth=12.6, mirror=False, walls=("br
             rooms.append(Room("living" + sd, "living", x0, t, x1, y_mid))
             bath_w = 2.6
             if sd == "W":
+                rooms.append(Room("bath" + sd, "bath", x0, y_mid, x0 + bath_w, Dt, "floor_tiles"))
+                rooms.append(Room("bed" + sd, "bedroom", x0 + bath_w, y_mid, x1, Dt))
+            else:
                 rooms.append(Room("bed" + sd, "bedroom", x0, y_mid, x1 - bath_w, Dt))
                 rooms.append(Room("bath" + sd, "bath", x1 - bath_w, y_mid, x1, Dt, "floor_tiles"))
-            else:
-                rooms.append(Room("bed" + sd, "bedroom", x0 + bath_w, y_mid, x1, Dt))
-                rooms.append(Room("bath" + sd, "bath", x0, y_mid, x0 + bath_w, Dt, "floor_tiles"))
         b.add_level(rooms)
     for k in range(storeys):
         for sd, xs in (("W", xw), ("E", xe)):
             b.connect(k, "living" + sd, "hall_f", 2.3, 0.95)
             b.connect(k, "bed" + sd, "hall_b", (yb + Dt) / 2, 0.95)
-            b.connect(k, "living" + sd, "bed" + sd, (t + 1.6) if sd == "W" else (L - t - 1.6), 0.9)
-            b.connect(k, "living" + sd, "bath" + sd, (xw - 1.3) if sd == "W" else (xe + 1.3), 0.8)
+            b.connect(k, "living" + sd, "bed" + sd, (xw - 1.6) if sd == "W" else (xe + 1.6), 0.9)
+            b.connect(k, "living" + sd, "bath" + sd, (t + 1.3) if sd == "W" else (L - t - 1.3), 0.8)
         west_start = (k % 2 == 0)
         if k < storeys - 1:
             if west_start:
@@ -237,7 +237,11 @@ def apartment(seed, storeys=3, length=22.0, depth=12.6, mirror=False, walls=("br
                 b.connect(k, "hall_f", "stairsE", (xc + xe) / 2, 1.1)
             else:
                 b.connect(k, "hall_b", "stairsW", (xw + xc) / 2, 1.1)
-        # the two shafts connect to the halls at their other ends too, so the flight to the next floor can be reached from the landing
+        for name, x0, x1, side_w in (("stairsW", xw, xc, True), ("stairsE", xc, xe, False)):
+            starts = (k < storeys - 1) and (side_w == west_start)
+            arrives = (k > 0) and (side_w == (not west_start))
+            if not starts and not arrives:           # the shaft with no flight on this floor is a cupboard, with a door from the front hall
+                b.connect(k, "hall_f", name, (x0 + x1) / 2, 0.9)
     b.ext_door(0, "hall_f", "S", xc, 1.5, main=True)
     b.build_walls()
     b.build_floors()
@@ -534,7 +538,8 @@ def supermarket(seed, width=36.0, depth=26.0, walls=("brick", "concrete_wall", "
         b.put(g, (x, 2.4, 0), (x + 1.8, 3.1, 0.95), "counter")
     b.put(g, (Wt - 0.7, 6.0, 0), (Wt - 0.1, 17.0, 2.1), "metal")      # chillers along the east wall
     b.put(g, (t + 0.1, 8.0, 0), (t + 0.8, 17.0, 2.1), "metal")        # and the west one
-    b.put(g, (t + 0.1, ys + 0.2, 0), (ox - 0.2, ys + 1.4, 2.4), "metal")
+    b.put(g, (t + 0.1, ys + 0.2, 0), (7.8, ys + 1.4, 2.4), "metal")                # the stock room's front shelves leave the doorway (at 10) clear
+    b.put(g, (12.2, ys + 0.2, 0), (ox - 0.2, ys + 1.4, 2.4), "metal")
     b.put(g, (t + 0.1, Dt - 1.6, 0), (ox - 0.2, Dt - 0.1, 2.4), "metal")
     for dx in (0.6, 2.2):
         b.put(g, (ox + dx + 0.2, ys + 1.4, 0), (ox + dx + 1.4, ys + 2.4, 0.76), "furn_wood")
@@ -909,8 +914,9 @@ def fire_station(seed, mirror=False, walls=("brick", "factory_brick", "concrete_
     b.build_floors()
     top = b.levels[0]["ceil"]
     b.put(g, (xb + 1.0, 2.0, 0), (xb + 2.0, 6.0, 0.76), "furn_wood")
-    b.put(g, (xb + 0.2, 9.5, 0), (Wt - 0.2, 10.4, 0.9), "counter")
-    b.put(g, (t + 0.3, yb + 0.4, 0), (xb - 0.3, yb + 1.2, 2.2), "metal")
+    b.put(g, (xb + 0.2, 9.5, 0), (xb + 2.9, 10.4, 0.9), "counter")                 # ends before the kitchen door (at xb + 3.0): the kitchen behind it is open
+    b.put(g, (t + 0.3, yb + 0.4, 0), (3.6, yb + 1.2, 2.2), "metal")                # the store's front shelves leave the doorway (at 5.5) clear
+    b.put(g, (7.4, yb + 0.4, 0), (xb - 0.3, yb + 1.2, 2.2), "metal")
     b.put(g, (t + 0.3, Dt - 1.2, 0), (xb - 0.3, Dt - 0.3, 2.2), "metal")
     b.roof_flat(0.0, W, 0.0, D, top, 0.8)
     # a hose tower in the back corner: a plain square tower above the roof line
