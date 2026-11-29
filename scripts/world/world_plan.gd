@@ -21,10 +21,13 @@ var sites: Array = []               # special places (playground sand, plazas ..
 var props: Array = []               # everything small that is placed by rule: {k: kind, p: Vector3, y: yaw, t: main paint (palette index or -1), far: bool}
 var wires: Array = []               # overhead wires: {pts: PackedVector3Array}
 var keepouts: Array = []            # {p: Vector2, r: float}: driveways and the like, which props keep clear of
-var districts: Array = []           # {id, kind, poly, wild, trees, ...}
+var districts: Array = []           # named regions: {id, name, kind: "district", rect: Rect2, anchor: Vector2}, see Districts.DISTRICTS
+var places: Array = []              # named places a game can send you to or show on a map, see Places: {id, name, kind, pos, y, facing, target, tags}
+var _buildings: Array = []          # buildings(), built on first use
 var chunk_items: Dictionary = {}    # Vector2i -> {road_ranges, nodes, lots, sites, water, bridges}
 var creek: Dictionary = {}          # {pts, cum, level, half}: Mill Creek's centre line, the water level at each point, half the water's width
-var lake: Dictionary = {}           # {c, r, level}
+var lake: Dictionary = {}           # the big lake, also waters[0]
+var waters: Array = []              # every standing water, the lake first: {id, name, kind: "lake" | "pond", c, r, level}; r is the reach of its disc, see water_at
 var bridges: Array = []             # {road, k0, k1}: runs of road cross-sections that span the creek
 # what grows where, one value per 32 m cell: how likely a tree is per 5 m cell (0..1), which species mix, how much long grass
 var tree_grid := PackedFloat32Array()
@@ -47,9 +50,129 @@ func generate(world_seed: int = 1) -> WorldPlan:
 	terrain.build_index()
 	PropPlacer.place_all(self)
 	_index_chunks()
+	Places.build(self)
 	stats = {"ms": Time.get_ticks_msec() - t0, "roads": net.roads.size(), "nodes": net.nodes.size(), "lots": lots.size(),
 		"buildings": lots.filter(func(l): return l.building != "").size(), "rejects": debug_counts}
 	return self
+
+
+# The standing water (a lake or a pond) whose disc holds this point, or {}. The disc is the water's reach, not its shoreline: wherever the ground
+# is above `level` there is no water, so ask is_underwater when the height matters.
+func water_at(x: float, z: float) -> Dictionary:
+	for w: Dictionary in waters:
+		var c: Vector2 = w.c
+		var r: float = w.r
+		if (x - c.x) * (x - c.x) + (z - c.y) * (z - c.y) < r * r:
+			return w
+	return {}
+
+
+# Is a point at height y under (or within `margin` of the surface of) standing water?
+func is_underwater(x: float, z: float, y: float, margin: float = 0.3) -> bool:
+	var w := water_at(x, z)
+	return not w.is_empty() and y < float(w.level) + margin
+
+
+# ---- questions a game built on this world can ask ---------------------------------------------------------------------------------------------
+# Everything below is a pure function of the plan: nothing here knows about zombies, quests or any other game. The world is the stage.
+
+# The named region holding a point: {id, name, kind, rect, anchor}, or the open country between the districts.
+func district_at(x: float, z: float) -> Dictionary:
+	var found := {"id": "wilds", "name": "Open country", "kind": "district", "rect": Rect2(-HALF, -HALF, HALF * 2.0, HALF * 2.0), "anchor": Vector2.ZERO}
+	for d: Dictionary in districts:
+		if (d.rect as Rect2).has_point(Vector2(x, z)):
+			found = d
+	return found
+
+
+# What a point is: "water", "building", "road", "paved", "yard", "woods", "meadow" or "open".
+func surface_at(x: float, z: float) -> String:
+	if is_underwater(x, z, terrain.height(x, z), 0.0):
+		return "water"
+	if occ.has(x, z, OccGrid.BUILDING):
+		return "building"
+	if occ.has(x, z, OccGrid.ROAD):
+		return "road"
+	if occ.has(x, z, OccGrid.PAVED):
+		return "paved"
+	if occ.has(x, z, OccGrid.LOT):
+		return "yard"
+	if forest_at(x, z) > 0.5:
+		return "woods"
+	if grass_density_at(x, z) > 0.9:
+		return "meadow"
+	return "open"
+
+
+# Every building, ready for a game to put things in and around: {lot, key, type, name, centre, size, yaw, floor_y, storeys, door, door_dir, zone, district}.
+# `door` is the front door at ground level, `door_dir` the way out of it (towards the street), `floor_y` the height of the ground floor inside.
+func buildings() -> Array:
+	if _buildings.is_empty():
+		for lot: Dictionary in lots:
+			if lot.building == "":
+				continue
+			var entry := BuildingCatalog.get_entry(lot.building)
+			var door2: Vector2 = (lot.origin as Vector2) + (lot.xaxis as Vector2) * float(lot.door_x)
+			var centre: Vector2 = lot.footprint.centre
+			_buildings.append({"lot": lot.id, "key": lot.building, "type": entry.type, "name": Places.landmark_name(lot.building), "centre": centre,
+				"size": Vector2(float(entry.width), float(entry.depth)), "yaw": lot.yaw, "floor_y": float(lot.h) + 0.15, "storeys": int(entry.get("storeys", 1)),
+				"door": Vector3(door2.x, float(lot.h), door2.y), "door_dir": lot.face, "zone": lot.get("zone", ""), "district": district_at(centre.x, centre.y).id})
+	return _buildings
+
+
+# The building whose footprint holds a point, or {}.
+func building_at(p: Vector2) -> Dictionary:
+	if not occ.has(p.x, p.y, OccGrid.BUILDING):
+		return {}
+	for b: Dictionary in buildings():
+		var lot: Dictionary = lots[b.lot]
+		var d := p - (lot.footprint.centre as Vector2)
+		var axis: Vector2 = lot.xaxis
+		if absf(d.dot(axis)) <= float(lot.footprint.hw) and absf(d.dot(Geo.left_of(axis))) <= float(lot.footprint.hd):
+			return b
+	return {}
+
+
+# A random point on open, walkable ground: {x, y, z} as a Vector3 on the terrain, or null if none was found in 40 tries. `rect` limits the search
+# (an empty Rect2 means the whole world); `surfaces` are the kinds of ground allowed (see surface_at). Draw from your own rng and the points
+# are as repeatable as the world is.
+func spawn_point(rng: RandomNumberGenerator, rect: Rect2 = Rect2(), surfaces: Array = ["open", "meadow", "woods", "yard", "road", "paved"]) -> Variant:
+	var area := rect if rect.has_area() else Rect2(-HALF + 12.0, -HALF + 12.0, HALF * 2.0 - 24.0, HALF * 2.0 - 24.0)
+	for k in 40:
+		var x := rng.randf_range(area.position.x, area.end.x)
+		var z := rng.randf_range(area.position.y, area.end.y)
+		if absf(x) > HALF - 10.0 or absf(z) > HALF - 10.0:
+			continue
+		if surface_at(x, z) in surfaces and terrain.slope(x, z, 2.0) < 0.35 and not occ.has(x, z, OccGrid.CLEAR):
+			return Vector3(x, terrain.height(x, z), z)
+	return null
+
+
+# ---- named places ----------------------------------------------------------------------------------------------------------------------------
+
+func place_by_id(id: String) -> Dictionary:
+	for p: Dictionary in places:
+		if p.id == id:
+			return p
+	return {}
+
+
+func places_of_kind(kind: String) -> Array:
+	return places.filter(func(p: Dictionary) -> bool: return p.kind == kind)
+
+
+# The place nearest to a point (of a kind, if given), or {}.
+func nearest_place(p: Vector2, kind: String = "") -> Dictionary:
+	var best := {}
+	var best_d := INF
+	for q: Dictionary in places:
+		if kind != "" and q.kind != kind:
+			continue
+		var d := (q.pos as Vector2).distance_to(p)
+		if d < best_d:
+			best = q
+			best_d = d
+	return best
 
 
 # Which 32 m cells lie within about 60 m of the creek, so that the (many) questions about points far from it are answered without
@@ -244,18 +367,18 @@ func stamp_roads() -> void:
 				terrain.add_segment(opts[j], opts[j + 1], float(o.h[j]) - BED, float(o.h[j + 1]) - BED, band, 1.4, WorldTerrain.K_ROAD)
 
 
-# Water: the creek's channel is cut into the terrain and its surface recorded; the lake is a basin with a water level.
+# Water: the creek's channel is cut into the terrain and its surface recorded; the lake and the ponds are basins with a water level.
 func stamp_water() -> void:
 	if not creek.is_empty():
 		var pts: PackedVector2Array = creek.pts
 		for k in pts.size() - 1:
 			terrain.add_segment(pts[k], pts[k + 1], creek.level[k] - 0.9, creek.level[k + 1] - 0.9, 1.5, 5.0, WorldTerrain.K_CHANNEL)
 			occ.stamp_capsule(pts[k], pts[k + 1], float(creek.half) + 3.0, OccGrid.WATER)
-	if not lake.is_empty():
-		# everything that is under the lake, and a strip of shore: the lake's footprint is a basin, not a disc
-		var c: Vector2 = lake.c
-		var reach := float(lake.r) + 14.0
-		var level: float = lake.level
+	for w: Dictionary in waters:
+		# everything that is under the water, and a strip of shore: a lake or pond is a basin, not a disc
+		var c: Vector2 = w.c
+		var reach := float(w.r) + (14.0 if w.kind == "lake" else 6.0)
+		var level: float = w.level
 		for iz in range(int(floor((c.y - reach + occ.half) / OccGrid.CELL)), int(floor((c.y + reach + occ.half) / OccGrid.CELL)) + 1):
 			for ix in range(int(floor((c.x - reach + occ.half) / OccGrid.CELL)), int(floor((c.x + reach + occ.half) / OccGrid.CELL)) + 1):
 				if ix < 0 or iz < 0 or ix >= occ.n or iz >= occ.n:

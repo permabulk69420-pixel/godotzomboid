@@ -1,5 +1,5 @@
 # Builds sample chunks of the world, far and near, with no screen: one for each kind of place (old suburb, downtown, apartments, the
-# strip, industry, farmland, the church on the hill, the lake, woods, the bridge, the park). Checks that the pieces a chunk is made of
+# strip, industry, farmland, the church on the hill, the lake and the ponds, woods, the bridge, the park). Checks that the pieces a chunk is made of
 # are all there and sensible: geometry within budget, collision for every building, a ground that is the same height on both sides of a
 # chunk border, and that building the same chunk twice gives the same result.
 # Run with  godot --headless -s res://tests/world_chunks.gd   (CI also fails the build on any SCRIPT ERROR in the output)
@@ -10,6 +10,7 @@ const SPOTS := {
 	"industry": Vector2(350, 330), "farmland": Vector2(-330, 335), "church": Vector2(-85, -400), "cabins": Vector2(484, -290),
 	"school": Vector2(390, -100), "woods": Vector2(-500, 100), "conifers": Vector2(-150, -560), "bridge": Vector2(205, -14),
 	"park": Vector2(190, 0), "lake": Vector2(400, -410), "estates": Vector2(-400, -430),
+	"park pond": Vector2(200, -115), "farm pond": Vector2(-250, 430), "woods pond": Vector2(-450, 100), "hill pond": Vector2(100, -390),
 }
 const MAX_FAR_TRIS := 90000
 const MAX_NEAR_TRIS := 420000
@@ -60,6 +61,11 @@ func _initialize() -> void:
 		print("  %-11s chunk %s  far %5dk tris %3d trees | near %5dk tris, %3d solids, %d buildings, %d MultiMeshes | build %.0f + %.0f ms" % [label, c,
 			far.stats.triangles / 1000, far.far_tree_count, near.stats.triangles / 1000, near.solid.size(), near.interiors.size(), near.mms.size(),
 			far.stats.build_ms, near.stats.build_ms])
+	# every pond has its invisible wall where the water is deeper than the knees (the chunk holding its middle)
+	for w: Dictionary in plan.waters:
+		var wc := WorldPlan.chunk_of(w.c)
+		var wnear := builder.build(wc, ChunkBuilder.PART_NEAR)
+		check(wnear.has("lake_shape"), "%s has a wading wall in its chunk" % w.name)
 	_check_seams(builder, plan)
 	print("world_chunks: %d chunks built, %dk far + %dk near triangles" % [SPOTS.size(), totals.far / 1000, totals.near / 1000])
 	if failures == 0:

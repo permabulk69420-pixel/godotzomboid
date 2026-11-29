@@ -19,6 +19,7 @@ static func place_all(plan: WorldPlan) -> void:
 	_lots(plan, rng)
 	_landmarks(plan, rng)
 	_park(plan, rng)
+	_ponds(plan, rng)
 
 
 # ---- helpers -----------------------------------------------------------------------------------------------------------------------------
@@ -379,6 +380,50 @@ static func _dock(plan: WorldPlan, lr: RandomNumberGenerator, lot: Dictionary) -
 			_put(plan, lr, "boat", boat, lr.randf() * TAU, plan.terrain.height(boat.x, boat.y))
 			return
 		prev = q
+
+
+# The last wet point and the first dry point walking from the middle of a water out along `dir`: {wet, dry}, or {} if the ground never rises.
+static func _shoreline(plan: WorldPlan, c: Vector2, dir: Vector2, level: float, reach: float) -> Dictionary:
+	var prev := c
+	var step := 0.5
+	for k in range(1, int(reach * 2.0 / step)):
+		var q := c + dir * (k * step)
+		if plan.terrain.height(q.x, q.y) > level + 0.05:
+			return {"wet": prev, "dry": q}
+		prev = q
+	return {}
+
+
+# What a pond has on its bank: a bench looking at the water, and on every other pond a short jetty.
+static func _ponds(plan: WorldPlan, rng: RandomNumberGenerator) -> void:
+	var index := 0
+	for w: Dictionary in plan.waters:
+		if w.kind != "pond":
+			continue
+		var c: Vector2 = w.c
+		var level: float = w.level
+		var placed_bench := false
+		var placed_dock := index % 2 == 1
+		for attempt in 12:
+			var dir := Vector2.from_angle(rng.randf() * TAU)
+			var shore := _shoreline(plan, c, dir, level, float(w.r) + 14.0)
+			if shore.is_empty():
+				continue
+			var dry: Vector2 = shore.dry
+			if not placed_bench:
+				for extra in [1.0, 2.0, 3.0, 4.5]:
+					var q := dry + dir * float(extra)
+					if plan.terrain.height(q.x, q.y) >= level + 0.9 and _free(plan, q, 1.0) and not plan.occ.has(q.x, q.y, BLOCK_ANY):
+						_put(plan, rng, "bench", q, _facing(-dir))
+						placed_bench = true
+						break
+			elif not placed_dock and not plan.occ.has(dry.x, dry.y, OccGrid.BUILDING | OccGrid.ROAD):
+				var wet: Vector2 = shore.wet
+				_put(plan, rng, "dock", wet + dir * 2.0, atan2(dir.x, dir.y) + PI, level)
+				placed_dock = true
+			if placed_bench and placed_dock:
+				break
+		index += 1
 
 
 # ---- landmarks and the park -----------------------------------------------------------------------------------------------------------

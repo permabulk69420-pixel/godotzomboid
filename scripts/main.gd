@@ -1,6 +1,8 @@
 # The open world: you stand on Maple Street at golden hour and can walk anywhere in a streamed, generated town, and into the houses.
 # In a headset (OpenXR, Quest) you have hands on the controllers; the left stick walks (click it in to sprint, until you let the stick
-# go) and the right stick turns. A performance readout sits on your left wrist like a watch; click both sticks to hide or show it.
+# go) and the right stick turns. A performance readout sits on your left wrist like a watch; click both sticks to hide or show it. Y on the left
+# controller opens a list of places to warp to (see scripts/warp.gd); on a flat screen that is T. X on the left controller (N on a keyboard) steps
+# through the times of day (scripts/sky_cycle.gd).
 # On a flat screen the camera stands where you would: WASD walks (Shift sprints), Q/E or the arrow keys turn.
 extends Node3D
 
@@ -34,6 +36,12 @@ var overlay: Label3D
 var overlay_timer := 0.0
 var overlay_combo_held := false
 var hands: VrHands
+var warp: Warp
+var sun: DirectionalLight3D
+var sky_material: ProceduralSkyMaterial
+var hour := SkyCycle.HOUR_DEFAULT      # the time of day; the game starts in the golden hour and nothing changes it unless you ask (X, or N on a keyboard)
+var fog_scale := 1.0
+var time_key_held := false
 var sprinting := false
 var sprint_click_held := false
 var sprint_moved := false
@@ -98,6 +106,10 @@ func _ready() -> void:
 	shape.shape = capsule
 	body.add_child(shape)
 	add_child(body)
+	# fast travel between the places of the world (Y on the left controller, or T on the keyboard, opens the list)
+	warp = Warp.new(world, rig, camera)
+	warp.moved.connect(func(_place: Dictionary) -> void: _skip_space_warp_frame())
+	add_child(warp)
 
 	if vr and Engine.has_singleton("OpenXRFbSpaceWarpExtension"):
 		# Application SpaceWarp: the runtime renders real frames at half rate and fills in the rest. It needs the play space to hold
@@ -162,13 +174,27 @@ func _process(delta: float) -> void:
 			float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S)))
 		turn = float(Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT))
 		sprinting = Input.is_key_pressed(KEY_SHIFT)
+	if warp.read_vr(left_controller, right_controller, dt) if vr else warp.read_keys(dt):
+		move = Vector2.ZERO                  # the warp menu has the sticks while it is open, and nothing moves you while a warp is under way
+		turn = 0.0
+		sprinting = false
+	var time_key := left_controller.is_button_pressed("ax_button") if vr else Input.is_key_pressed(KEY_N)
+	if time_key and not time_key_held and not warp.busy and not warp.menu_open:
+		set_hour(SkyCycle.next_preset(hour))             # X on the left controller (N on a keyboard) steps through the day
+	time_key_held = time_key
 	locomote(move, turn, dt)
-	var fog_target := 0.0 if indoors else FOG_OUTSIDE
+	var fog_target := 0.0 if indoors else FOG_OUTSIDE * fog_scale
 	environment.fog_density = move_toward(environment.fog_density, fog_target, FOG_OUTSIDE * dt * 1.5)
 	overlay_timer -= delta
 	if overlay.visible and overlay_timer <= 0.0:
 		overlay_timer = 0.5
 		overlay.text = _overlay_text()
+
+
+# Lights the world for an hour of the day (0..24); see scripts/sky_cycle.gd.
+func set_hour(h: float) -> void:
+	hour = fposmod(h, 24.0)
+	fog_scale = SkyCycle.apply(hour, sun, sky_material, environment)
 
 
 # A thumbstick reading with its dead zone taken out (so it rests at exactly zero and ramps up from there).
@@ -235,7 +261,7 @@ func _skip_space_warp_frame() -> void:
 
 # Golden hour: a low warm sun, a soft sky, and a warm haze that swallows the far end of the street.
 func _build_environment() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
+	sky_material = ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.30, 0.47, 0.72)
 	sky_material.sky_horizon_color = Color(0.86, 0.78, 0.68)
 	sky_material.ground_horizon_color = Color(0.76, 0.71, 0.63)      # close to the fog's colour, so past the last far chunk the land fades into haze
@@ -267,7 +293,7 @@ func _build_environment() -> void:
 	world.environment = env
 	add_child(world)
 
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.light_color = Color(1.0, 0.86, 0.70)
 	sun.light_energy = 1.3
@@ -319,7 +345,7 @@ func _overlay_text() -> String:
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
 	lines.append("Triangles %dk   occlusion %s" % [int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000),
 		"on" if get_viewport().use_occlusion_culling else "off"])
-	lines.append("%s%s  at %.0f, %.0f" % ["indoors" if indoors else "outdoors", "  sprint" if sprinting else "", rig.global_position.x, rig.global_position.z])
+	lines.append("%s%s  at %.0f, %.0f   %s" % ["indoors" if indoors else "outdoors", "  sprint" if sprinting else "", rig.global_position.x, rig.global_position.z, SkyCycle.label(hour)])
 	lines.append(world.status_text())
 	return "\n".join(lines)
 

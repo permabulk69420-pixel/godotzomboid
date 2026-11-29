@@ -56,12 +56,17 @@ func _process(_delta: float) -> bool:
 		wait = 0
 		return false
 	var shot: Dictionary = shots[shot_index]
+	if shot.get("menu", false) and wait == SETTLE_FRAMES - 4:
+		main.warp.open_menu()                                  # the warp list, hung in front of the player's own camera
 	if wait < SETTLE_FRAMES or not world.is_area_loaded(Vector2(shot.rig.x, shot.rig.z), 150.0):
 		return false
 	var image := root.get_texture().get_image()
 	var path := "res://shots/%02d_%s.png" % [shot_index, shot.name]
 	image.save_png(ProjectSettings.globalize_path(path))
 	print("saved ", path)
+	if shot.get("menu", false):
+		main.warp.close_menu()
+		camera.current = true
 	shot_index += 1
 	if shot_index >= shots.size():
 		return true
@@ -76,6 +81,9 @@ func _place(shot: Dictionary) -> void:
 	main.rig.global_position = Vector3(rig_at.x, rig_at.y - 1.65, rig_at.z)
 	camera.global_position = shot.from
 	camera.look_at(shot.to, Vector3.UP)
+	main.set_hour(float(shot.get("hour", SkyCycle.HOUR_DEFAULT)))      # the time of day (the golden hour unless the view asks)
+	if shot.get("menu", false):
+		main.camera.current = true                             # shoot through the player's own camera, with the menu in front of it
 
 
 func _ground(x: float, z: float) -> float:
@@ -92,6 +100,19 @@ func _add(name: String, from: Vector3, to: Vector3, rig: Variant = null) -> void
 		shots.append({"name": name, "from": from, "to": to, "rig": rig if rig != null else from})
 
 
+# A view at a given hour of the day (see scripts/sky_cycle.gd).
+func _add_hour(name: String, hour: float, from: Vector3, to: Vector3) -> void:
+	if only.is_empty() or name in only:
+		shots.append({"name": name, "from": from, "to": to, "rig": from, "hour": hour})
+
+
+# The warp menu, as the player sees it from the ground at (x, z) looking east.
+func _add_menu(name: String, x: float, z: float) -> void:
+	if only.is_empty() or name in only:
+		var at := _eye(x, z)
+		shots.append({"name": name, "from": at, "to": at + Vector3(1.0, 0.0, 0.0), "rig": at, "menu": true})
+
+
 # A view of the nth prop of a kind, from `dist` metres in front of it, `lift` metres above the ground there.
 func _add_at_prop(name: String, kind: String, nth: int, dist: float, lift: float, look_up: float = 1.0) -> void:
 	var count := 0
@@ -106,6 +127,16 @@ func _add_at_prop(name: String, kind: String, nth: int, dist: float, lift: float
 			_add(name, from, pos + Vector3(0.0, look_up, 0.0))
 			return
 		count += 1
+
+
+# A view across a pond (or the lake) from its bank: standing `back` metres beyond the water's reach on the given bearing, looking at the middle.
+func _add_water_view(name: String, water_id: String, bearing_deg: float, back: float, lift: float, look_up: float = 0.0) -> void:
+	for w: Dictionary in world.plan.waters:
+		if w.id != water_id:
+			continue
+		var c: Vector2 = w.c
+		var q := c + Vector2.from_angle(deg_to_rad(bearing_deg)) * (float(w.r) * 0.7 + back)
+		_add(name, Vector3(q.x, _ground(q.x, q.y) + lift, q.y), Vector3(c.x, float(w.level) + look_up, c.y))
 
 
 # A view of the first wild rock, log or stump of a kind found within `radius` metres of a point, from `dist` metres away, `lift` above the ground.
@@ -215,6 +246,15 @@ func _plan_shots() -> void:
 	_add_at_prop("prop_bus", "bus_stop", 1, 9.0, 1.7, 1.2)
 	_add_at_prop("prop_dumpster", "dumpster", 2, 9.0, 1.7, 0.8)
 	_add_at_prop("prop_hay", "hay_bale", 0, 5.0, 1.5, 0.6)
+	_add_menu("warp_menu", 190.0, 0.0)
+	for hh: Array in [[6.5, "sunrise"], [10.0, "morning"], [13.0, "noon"], [20.0, "dusk"], [23.0, "night"]]:
+		_add_hour("hour_" + String(hh[1]), float(hh[0]), _eye(-70, 1.5), _eye(-40, 1.5, 1.4))
+		_add_hour("hourD_" + String(hh[1]), float(hh[0]), _eye(318, -14, 1.7), _eye(372, -20, 2.2))
+	_add_water_view("pond_park", "park_pond", 200.0, 6.0, 1.7, 0.2)
+	_add_water_view("pond_park2", "park_pond", 100.0, 12.0, 1.7, 0.3)
+	_add_water_view("pond_farm", "farm_pond", 120.0, 6.0, 1.7, 0.2)
+	_add_water_view("pond_woods", "woods_pond", 30.0, 5.0, 1.7, 0.2)
+	_add_water_view("pond_hill", "hill_pond", 300.0, 6.0, 1.7, 0.2)
 	_add_wild_prop("prop_log", "log", Vector2(-480.0, 100.0), 150.0, 5.0, 1.5)
 	_add_wild_prop("prop_stump", "stump", Vector2(-480.0, 100.0), 150.0, 4.0, 1.4)
 	_add_wild_prop("prop_rock", "rock_b", Vector2(-340.0, -300.0), 200.0, 6.0, 1.5)

@@ -17,7 +17,12 @@ var started := 0
 var failures := 0
 var ray_checked := false
 var max_chunks := 0
-var lake_start := Vector2.ZERO       # a dry point on the lake shore, set once the plan exists
+var chunks_ready := 0               # how many chunk_ready and chunk_freed signals the world sent (a game fills and empties chunks by them)
+var chunks_freed := 0
+const WADE := ["lake", "park_pond", "farm_pond"]     # the waters the walking test wades into, one after the other
+var wade_index := 0
+var wade_start := Vector2.ZERO       # a dry point on the shore of the water being tried, set once the plan exists
+var wade_water: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -27,9 +32,11 @@ func _initialize() -> void:
 	focus.position = Vector3(START.x, 0.0, START.y)
 	world = World.new(1)
 	world.focus = focus
+	world.chunk_ready.connect(func(_c: Vector2i) -> void: chunks_ready += 1)
+	world.chunk_freed.connect(func(_c: Vector2i) -> void: chunks_freed += 1)
 	root.add_child(world)
 	started = Time.get_ticks_msec()
-	lake_start = Vector2(536.0, -330.0)               # overwritten from the plan as soon as it is ready (see _process)
+	wade_start = Vector2(536.0, -330.0)               # overwritten from the plan as soon as it is ready (see _process)
 
 
 func check(ok: bool, what: String) -> void:
@@ -52,11 +59,11 @@ func _process(_delta: float) -> bool:
 			if world.is_ready() and world.is_area_loaded(START, 60.0):
 				print("world_stream: ready after %.1f s with %d chunks (plan %d ms, kits %d ms)" % [_elapsed(), world.chunks.size(), world.stats.plan_ms, world.stats.kits_ms])
 				check(world.chunks.size() >= 15, "a good number of chunks around the start (%d)" % world.chunks.size())
-				lake_start = _find_shore()
+				_choose_wade(0)
 				stage = "rays"
-		"lake_jump":
-			if world.is_area_loaded(lake_start, 60.0):
-				stage = "lake_walk"
+		"wade_jump":
+			if world.is_area_loaded(wade_start, 60.0):
+				stage = "wade_walk"
 		"jump":
 			var target: Vector2 = JUMPS[jump_index]
 			if world.is_area_loaded(target, 60.0):
@@ -69,17 +76,22 @@ func _process(_delta: float) -> bool:
 
 
 func _physics_process(_delta: float) -> bool:
-	if stage == "lake_walk":
-		_walk_into_the_lake()
-		return _finish()
+	if stage == "wade_walk":
+		_wade_into_the_water()
+		wade_index += 1
+		if wade_index >= WADE.size():
+			return _finish()
+		_choose_wade(wade_index)
+		stage = "wade_jump"
+		return false
 	if stage != "rays":
 		return false
 	var at: Vector2 = START if jump_index < 0 else JUMPS[jump_index]
 	_check_collision(at)
 	jump_index += 1
 	if jump_index >= JUMPS.size():
-		stage = "lake_jump"
-		focus.position = Vector3(lake_start.x, world.plan.terrain.height(lake_start.x, lake_start.y), lake_start.y)
+		stage = "wade_jump"
+		focus.position = Vector3(wade_start.x, world.plan.terrain.height(wade_start.x, wade_start.y), wade_start.y)
 		return false
 	stage = "jump"
 	var target: Vector2 = JUMPS[jump_index]
@@ -160,21 +172,34 @@ func _check_collision(at: Vector2) -> void:
 	check(no_floor == 0, "around %s every building has a walkable ground floor (%d of %d have none)" % [at, no_floor, tested])
 
 
-# A dry point 14 m back from the water's edge, east of the lake's middle.
-func _find_shore() -> Vector2:
+# Picks the water to wade into next and a dry point 14 m back from its edge, east of its middle (and moves the focus there when it is not the first).
+func _choose_wade(index: int) -> void:
+	var plan := world.plan
+	wade_water = {}
+	for w: Dictionary in plan.waters:
+		if w.id == WADE[index]:
+			wade_water = w
+	check(not wade_water.is_empty(), "the plan has the water '%s'" % WADE[index])
+	wade_start = _find_shore(wade_water)
+	if index > 0:
+		focus.position = Vector3(wade_start.x, plan.terrain.height(wade_start.x, wade_start.y), wade_start.y)
+
+
+func _find_shore(w: Dictionary) -> Vector2:
 	var plan := world.plan
 	var dir := Vector2(1.0, 0.25).normalized()
-	for k in range(20, 400):
-		var q: Vector2 = plan.lake.c + dir * float(k) * 1.0
-		if plan.terrain.height(q.x, q.y) > float(plan.lake.level) + 0.6 and not plan.occ.has(q.x, q.y, OccGrid.ROAD | OccGrid.BUILDING):
+	var c: Vector2 = w.c
+	for k in range(4, int(float(w.r) * 2.0 + 40.0)):
+		var q: Vector2 = c + dir * float(k) * 1.0
+		if plan.terrain.height(q.x, q.y) > float(w.level) + 0.6 and not plan.occ.has(q.x, q.y, OccGrid.ROAD | OccGrid.BUILDING):
 			return q + dir * 14.0
-	return Vector2(536.0, -330.0)
+	return c + dir * (float(w.r) + 20.0)
 
 
-# A body like the player's walks from dry land towards the middle of the lake: it must stop before the water gets deeper than the knees.
-func _walk_into_the_lake() -> void:
+# A body like the player's walks from dry land towards the middle of a lake or pond: it must stop before the water gets deeper than the knees.
+func _wade_into_the_water() -> void:
 	var plan := world.plan
-	var dir: Vector2 = (plan.lake.c - lake_start).normalized()
+	var dir: Vector2 = ((wade_water.c as Vector2) - wade_start).normalized()
 	var body := CharacterBody3D.new()
 	body.collision_layer = 0
 	body.collision_mask = SOLID_LAYER
@@ -185,7 +210,7 @@ func _walk_into_the_lake() -> void:
 	cs.shape = cap
 	body.add_child(cs)
 	root.add_child(body)
-	var pos := lake_start
+	var pos := wade_start
 	var steps := 0
 	for i in 400:
 		body.global_position = Vector3(pos.x, plan.terrain.height(pos.x, pos.y) + 0.3 + 0.8, pos.y)
@@ -194,15 +219,21 @@ func _walk_into_the_lake() -> void:
 			break
 		pos = Vector2(body.global_position.x, body.global_position.z)
 		steps += 1
-	var depth: float = float(plan.lake.level) - plan.terrain.height(pos.x, pos.y)
-	print("world_stream: walked %.1f m towards the lake from %s and stopped where the water is %.2f m deep" % [steps * 0.15, lake_start, depth])
-	check(steps * 0.15 > 3.0, "the walk towards the lake got somewhere (%.1f m)" % (steps * 0.15))
-	check(steps < 399, "something stops you walking across the lake")
-	check(depth < 0.7, "you cannot wade deeper than the knees (stopped in %.2f m of water)" % depth)
+	var depth: float = float(wade_water.level) - plan.terrain.height(pos.x, pos.y)
+	print("world_stream: walked %.1f m towards %s from %s and stopped where the water is %.2f m deep" % [steps * 0.15, wade_water.name, wade_start, depth])
+	check(steps * 0.15 > 3.0, "the walk towards %s got somewhere (%.1f m)" % [wade_water.name, steps * 0.15])
+	check(steps < 399, "something stops you walking across %s" % wade_water.name)
+	check(depth < 0.7, "you cannot wade deeper than the knees in %s (stopped in %.2f m of water)" % [wade_water.name, depth])
 	body.queue_free()
 
 
 func _finish() -> bool:
+	var near_now := 0
+	for c: Vector2i in world.chunks:
+		if world.chunks[c].near_state == 2:
+			near_now += 1
+	check(chunks_ready - chunks_freed == near_now, "chunk_ready and chunk_freed add up to the chunks that are ready now (%d - %d, %d are)" % [chunks_ready, chunks_freed, near_now])
+	print("world_stream: %d chunk_ready and %d chunk_freed signals, %d chunks ready now" % [chunks_ready, chunks_freed, near_now])
 	var steps := []
 	for kind: String in world.step_ms_max:
 		steps.append("%s %.1f" % [kind, world.step_ms_max[kind]])

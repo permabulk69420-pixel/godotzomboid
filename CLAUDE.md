@@ -11,6 +11,10 @@ consistency, not raw polygon counts. A locked frame rate counts as part of looki
 The world so far is **environment only** (terrain, roads, buildings, vegetation, props). No NPCs, zombies, vehicles, combat,
 inventory or survival systems exist yet; add them on top of this world, don't redesign it.
 
+**Kane wants the world to be generic: a base he can reuse for any open-world game.** So `scripts/world/` (with `scripts/materials.gd`, `shaders/`
+and `assets/`) knows nothing about survival or zombies, and everything a game needs to put things in the world is a question it can ask or a
+signal it can listen to: see "Building a game on this world" below. Keep it that way: game rules go on top, never into the world code.
+
 ## How we work
 - Kane has **no PC**. Pipeline: Claude writes code and assets → push to `main` → GitHub Actions builds the APK
   (`.github/workflows/build-quest.yml`) → it is published on the `quest-latest` release → Kane installs it and reports back.
@@ -37,8 +41,9 @@ inventory or survival systems exist yet; add them on top of this world, don't re
   clear of each other, buildings inside their lots and level, props), `world_chunks` (builds a chunk of every kind of place, far and near;
   geometry budgets, collision, reproducibility, no seams in the ground), `world_stream` (runs the streaming world, jumps around the map,
   rays down and sideways must hit ground, floors and walls), `building_walk` (a body like the player's walks into every kind of building through
-  its front door, up its stairs to the top storey, and over its floors: no sealed rooms, no furniture across a doorway), `hands`. They take
-  about 4 minutes together.
+  its front door, up its stairs to the top storey, and over its floors: no sealed rooms, no furniture across a doorway), `model_faces` (no prop
+  model is inside out), `warp` (the places list, the menu, and warping puts you down on built ground, looking the right way), `hands`. They take
+  about 6 minutes together.
 - Keep notes and scratch files out of the repo. No README files.
 
 ## The world
@@ -50,7 +55,10 @@ Code (`scripts/world/`):
 - `geo`, `road_profiles`, `road_net` — curved roads from profiles (centre line + six-point cross-section: carriageway, kerb, verge, footpath),
   junction polygons with fillets, cul-de-sac turning circles, bridge clearance. A junction is one **plane** fitted to the roads that meet
   there; roads lie in it near the junction. Node/road graph with `split_road`, `node_at_or_split`.
-- `terrain` — analytic `height(x, z)`: base (blobs, tilt, noise) → lot pads → road stamps (the nearest only) → creek channel last. Spatial grid
+- `terrain` — analytic `height(x, z)`: base (blobs, tilt, noise) → lot pads → road stamps (the nearest only) → creek channel last. Lakes and ponds
+  are blobs of negative height (a pond is three overlapping dips, so its shore is not a circle) with a water level just under the lowest point of the
+  rim; `plan.waters` lists them all (`water_at`, `is_underwater`), the water is a flat disc per chunk that the land hides at the shore, and where the
+  water is deeper than about 40 cm an invisible solid-layer wall stops the player's body (wading to the knees). Spatial grid
   of stamps. The ground under roads is cut level with the surface (BED 0.1 m below), under junctions it follows the plane exactly.
 - `occ_grid` — 2 m occupancy (road, building, lot, water, paved, clear) used while planning and while placing trees and props.
 - `districts` — the hand-authored layout: macro terrain (ridge, church hill, lake basin, east rise), lake and Mill Creek, arterials, the old
@@ -67,7 +75,10 @@ Code (`scripts/world/`):
   textured ground, merged building exteriors, interiors (own nodes, visible within 32 m), woods merged into one foliage mesh, props, wires,
   road markings, parking bays, collision (heightmap + road trimesh + merged solids), occluders. Built on worker threads from plain data;
   the main thread only creates nodes, a few ms per frame (`World` attach steps).
-- `world` — streaming, tiers, attach budget, warm-up of every material before play, edge walls, `is_area_loaded` for tools.
+- `places` — `plan.places`: where to arrive at each district, landmark building, water and feature (a standing spot found by search: dry, clear of
+  buildings and props), with the way to look. `stand_near(plan, p)` finds a spot for anything else.
+- `world` — streaming, tiers, attach budget, warm-up of every material before play, edge walls, `is_area_loaded` / `is_ground_ready`, and the signals
+  `ready_to_play`, `chunk_ready(c)`, `chunk_freed(c)`.
 - `building_catalog`, `building_kit`, `tree_kit`, `prop_kit`, `veg_kit` — read the Blender models into plain arrays (main thread, at start-up).
 - `styles`, `palette`, `mesh_batch` — paint colours (a 256-entry palette; a vertex carries an index in UV2.x), the batch everything merges into.
 
@@ -91,6 +102,24 @@ forest floor by vertex alpha: woods, slopes, shores), `foliage` (alpha scissor +
 `tools/fetch_materials.py` downloads CC0 Poly Haven materials (albedo, normal, packed AO/rough/metal) into `assets/materials/<name>/` with real-world
 sizes and average colours in `materials.json`. All meshes use **UVs in metres**, so a material's tile size alone sets its scale. `scripts/materials.gd`
 builds the shared materials; `preload_steps()` creates all of them and the world draws each once before play (no shader hitches in play).
+
+## Building a game on this world (the hooks)
+Everything is plain data or a signal; nothing here knows about any game. `World` is a node (`World.new(seed)`, set `focus` to the node it should stream
+round, usually the camera); `world.plan` is a `WorldPlan`, the same for the same seed.
+- **When to start**: `ready_to_play` (the ground round the player is built). After moving the player a long way, wait for `is_ground_ready(pos)`.
+- **Streaming hooks**: `chunk_ready(c)` fires when a 64 m chunk has collision, rooms and props (fill it with your own things: use the queries below and
+  your own seeded rng, so it fills the same way every time); `chunk_freed(c)` when it goes (take your things back). `WorldPlan.chunk_of(Vector2)`.
+- **Questions** (all on the plan): `terrain.height(x, z)`, `surface_at(x, z)` ("water", "building", "road", "paved", "yard", "woods", "meadow", "open"),
+  `district_at(x, z)`, `is_underwater(x, z, y)`, `water_at`, `buildings()` (each with its door, the way out of it, floor height, storeys, type, district)
+  and `building_at(p)`, `spawn_point(rng, rect, surfaces)` for a free spot on open ground, `places` / `place_by_id` / `nearest_place`, the road graph
+  `net` (`nearest_road_point`), `occ` (2 m flags), `ChunkBuilder.wild_props_in(rect)` for the natural rocks, logs and stumps.
+- **Physics**: solid things are on layer 1 (`World.SOLID_LAYER`), things to stand on on layer 2 (`World.WALK_LAYER`); a floor inside a building is in
+  the group `house_floor`. The player here follows the walk layer with a ray and slides along the solid layer (see `scripts/main.gd`).
+- **Fast travel**: `Warp` (scripts/warp.gd) lists `plan.places`, fades, puts the player down on safe ground facing the place and waits for the ground:
+  `warp.warp_to("downtown")`, signals `moved` and `arrived`. Y on the left controller (T on a keyboard) opens its menu.
+- **Changing the world**: the layout is authored in `scripts/world/districts.gd` (roads, zones, `DISTRICTS`, `PONDS`, landmarks); new buildings are
+  blueprints in `tools/make_buildings.py`; new props are functions in `tools/make_props.py` plus a rule in `prop_placer.gd`; a different `seed`
+  changes the lots, props, trees and details but not the authored layout.
 
 ## Performance (measured in the workspace's software renderer: counts are real, frame times are not)
 Budget Kane gave: roughly 1.3-1.8 M triangles on screen, ~400 draw calls. Measured over 67 viewpoints spread over every road (including alleys,
@@ -135,9 +164,10 @@ with this world.
   Main Street (shops, diner, traffic lights, zebra crossings), apartments, the strip (malls, supermarket, parking lots), industry (warehouses, works
   yards, containers), farms (barns, silos, bales, rail fences), the lake with cabins and docks, Mill Creek with bridges, the park (playground,
   furniture along the promenade), two dirt trails, a town hall and fire station downtown, a patchwork of crop fields (vertex colours), woods and meadows
-  in between. About 190 buildings and 720 props. Deep lake water is an invisible wall for the player's body (wade to the knees); the map edge is walled.
+  in between. About 205 buildings and 750 props. Deep lake water is an invisible wall for the player's body (wade to the knees); the map edge is walled.
 - Player: left stick walks (click it in to sprint until the stick returns to centre), right turns; the body slides along solid things and its height
   follows the walkable layer (steps, porches). VR hands from Kane's Humansandbox repo (`scripts/vr_hands.gd`, `scripts/hand_model.gd`,
   `assets/hands/`): grip curls, trigger pinches, both make a fist. Not testable in flat screenshots; `tests/hands.gd` checks they load.
-- Not done: road/terrain far beyond 300 m, loot, NPCs/zombies, vehicles, day/night, street name text, crops, a pond, more blueprint variety
-  (more shop fronts, a town hall, a fire station), second storey for the bungalows.
+- Four ponds (park, farmland, west woods, hill) with benches and jetties, the lake and Mill Creek; 27 named places and a warp menu to go to them.
+- Not done: road/terrain far beyond 300 m, loot, NPCs/zombies, vehicles, day/night (open question, see Design decisions), street name text,
+  second storey for the bungalows.

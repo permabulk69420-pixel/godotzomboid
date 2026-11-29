@@ -89,13 +89,13 @@ func _line(a: Vector2, b: Vector2, c: Color) -> void:
 
 
 func _water() -> void:
-	if not plan.lake.is_empty():
-		var c: Vector2 = plan.lake.c
-		var r: float = float(plan.lake.r) * 0.82
+	for w: Dictionary in plan.waters:
+		var c: Vector2 = w.c
+		var r: float = float(w.r) * 0.82
 		for y in image.get_height():
 			for x in image.get_width():
 				var p := origin + Vector2(x, y) / scale_px
-				if p.distance_to(c) < r and plan.terrain.height(p.x, p.y) < float(plan.lake.level):
+				if p.distance_to(c) < r and plan.terrain.height(p.x, p.y) < float(w.level):
 					image.set_pixel(x, y, Color(0.2, 0.4, 0.65))
 	if not plan.creek.is_empty():
 		var cp: PackedVector2Array = plan.creek.pts

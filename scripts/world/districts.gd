@@ -80,7 +80,27 @@ static func _cover(plan: WorldPlan) -> void:
 	plan.tree_grid = soft
 
 
+# The named regions of the world, for `plan.district_at` and the places list: a rectangle each (the same ones the cover and wildness tables use), and
+# an anchor, a spot known to be a good place to arrive. Later entries win where rectangles overlap.
+const DISTRICTS := [
+	{"id": "lake_country", "name": "Lake country", "rect": Rect2(280, -640, 360, 460), "anchor": Vector2(484, -290)},
+	{"id": "farmland", "name": "Farmland", "rect": Rect2(-640, 225, 560, 330), "anchor": Vector2(-330, 335)},
+	{"id": "estates", "name": "Ridge estates", "rect": Rect2(-560, -640, 330, 230), "anchor": Vector2(-450, -520)},
+	{"id": "cul_de_sacs", "name": "Cul-de-sac suburb", "rect": Rect2(-570, -430, 300, 270), "anchor": Vector2(-400, -290)},
+	{"id": "church_hill", "name": "Church hill", "rect": Rect2(-180, -470, 200, 300), "anchor": Vector2(-85, -400)},
+	{"id": "old_suburb", "name": "Old suburb", "rect": Rect2(-330, -190, 480, 420), "anchor": Vector2(-160, 84)},
+	{"id": "park", "name": "Mill Creek park", "rect": Rect2(130, -150, 120, 380), "anchor": Vector2(190, 0)},
+	{"id": "downtown", "name": "Downtown", "rect": Rect2(250, -120, 220, 170), "anchor": Vector2(330, -20)},
+	{"id": "apartments", "name": "Apartments", "rect": Rect2(270, 40, 200, 170), "anchor": Vector2(345, 130)},
+	{"id": "strip", "name": "The strip", "rect": Rect2(452, -190, 190, 410), "anchor": Vector2(500, 100)},
+	{"id": "industrial", "name": "Industrial yards", "rect": Rect2(260, 215, 380, 330), "anchor": Vector2(350, 330)},
+]
+
+
 static func build_all(plan: WorldPlan) -> void:
+	plan.districts = []
+	for d: Dictionary in DISTRICTS:
+		plan.districts.append({"id": d.id, "name": d.name, "kind": "district", "rect": d.rect, "anchor": d.anchor})
 	_macro_terrain(plan)
 	_cover(plan)
 	_water(plan)
@@ -118,6 +138,39 @@ static func _macro_terrain(plan: WorldPlan) -> void:
 			t.wild_grid[iz * t.grid_n + ix] = wild
 
 
+# Ponds: small basins in open ground, away from every road and lot (checked by the plan test). Each is a smooth dip in the terrain; its water stands
+# just under the lowest point of its rim, and the dip is made as deep as needed that it is about `depth` metres at the middle however the ground slopes.
+# `basin` is the radius of the dip; the shore comes out at about 0.6 of it.
+const PONDS := [
+	{"id": "park_pond", "name": "Park pond", "c": Vector2(200, -115), "basin": 20.0, "depth": 1.4},
+	{"id": "farm_pond", "name": "Farm pond", "c": Vector2(-250, 430), "basin": 28.0, "depth": 1.6},
+	{"id": "woods_pond", "name": "Woods pond", "c": Vector2(-450, 100), "basin": 22.0, "depth": 1.5},
+	{"id": "hill_pond", "name": "Hill pond", "c": Vector2(100, -390), "basin": 24.0, "depth": 1.6},
+]
+
+
+static func _ponds(plan: WorldPlan) -> void:
+	var t := plan.terrain
+	for def: Dictionary in PONDS:
+		var c: Vector2 = def.c
+		var basin: float = def.basin
+		var rim_min := 1e9
+		for k in 16:
+			var a := TAU * k / 16.0
+			rim_min = minf(rim_min, t.base_height(c.x + cos(a) * basin * 0.95, c.y + sin(a) * basin * 0.95))
+		var level := rim_min - 0.5
+		# three overlapping dips (one at the middle and two lobes beside it) so the shore is not a circle; together they are `depth` deep at the middle
+		var drop := t.base_height(c.x, c.y) - level + float(def.depth)
+		var lobes := RandomNumberGenerator.new()
+		lobes.seed = hash(String(def.id)) + plan.seed_value
+		t.add_blob(c, basin * 0.8, -drop * 0.45)
+		var angle := lobes.randf() * TAU
+		for k in 2:
+			var lobe_c := c + Vector2.from_angle(angle + k * PI * lobes.randf_range(0.75, 1.25)) * basin * lobes.randf_range(0.26, 0.4)
+			t.add_blob(lobe_c, basin * lobes.randf_range(0.55, 0.7), -drop * 0.55)
+		plan.waters.append({"id": def.id, "name": def.name, "kind": "pond", "c": c, "r": basin * 0.93, "level": level})
+
+
 static func _water(plan: WorldPlan) -> void:
 	var t := plan.terrain
 	# the lake sits just under the lowest point of its rim
@@ -125,7 +178,9 @@ static func _water(plan: WorldPlan) -> void:
 	for k in 16:
 		var a := TAU * k / 16.0
 		rim = minf(rim, t.base_height(LAKE_C.x + cos(a) * (LAKE_R + 5.0), LAKE_C.y + sin(a) * (LAKE_R + 5.0)))
-	plan.lake = {"c": LAKE_C, "r": LAKE_R, "level": rim - 1.0}
+	plan.lake = {"id": "lake", "name": "The lake", "kind": "lake", "c": LAKE_C, "r": LAKE_R, "level": rim - 1.0}
+	plan.waters = [plan.lake]
+	_ponds(plan)
 	# Mill Creek leaves the lake at its south-western shore and runs south-west across the whole map
 	var out_dir := (Vector2(264, -175) - LAKE_C).normalized()
 	var start := LAKE_C + out_dir * LAKE_R * 0.4

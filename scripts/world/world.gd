@@ -14,6 +14,8 @@ class_name World
 extends Node3D
 
 signal ready_to_play
+signal chunk_ready(c: Vector2i)        # a chunk's near part is in: there is collision, rooms and props there, ready for a game to fill with its own things
+signal chunk_freed(c: Vector2i)        # a chunk that was ready has lost its near part (or has gone altogether): take back what you put there
 
 const SOLID_LAYER := 1                 # things you bump into
 const WALK_LAYER := 2                  # things you stand on
@@ -356,6 +358,25 @@ func _near_ready_around(p: Vector2, radius: float) -> bool:
 	return true
 
 
+# Has the ground round a point been built all the way? Everything within `near_radius` has its near part attached (textures, collision, rooms), and
+# everything within `far_radius` at least its far part. Unlike is_area_loaded this does not wait for the whole streaming queue to drain, so it is
+# what a game should wait for after putting the player somewhere far away (the warp does).
+func is_ground_ready(p: Vector2, near_radius: float = READY_RADIUS, far_radius: float = 0.0) -> bool:
+	if state != "ready" and state != "loading":
+		return false
+	if not _near_ready_around(p, near_radius):
+		return false
+	if far_radius > 0.0:
+		var c0 := WorldPlan.chunk_of(p)
+		var reach := int(ceil(far_radius / WorldPlan.CHUNK)) + 1
+		for dz in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1):
+				var c := Vector2i(c0.x + dx, c0.y + dz)
+				if _in_world(c) and _rect_distance(c, p) <= far_radius and (not chunks.has(c) or not chunks[c].far_ready):
+					return false
+	return true
+
+
 # For tools that teleport around: everything in `radius` of the point is built (far parts), and what is in NEAR_LOAD_RADIUS has its near part.
 func is_area_loaded(p: Vector2, radius: float) -> bool:
 	if state != "ready" and state != "loading":
@@ -610,6 +631,7 @@ func _step_finish_near(rec: Dictionary) -> void:
 	rec.near_state = 2
 	rec.near_data = null
 	_apply_tier(rec, _tier_for(rec.c, rec.tier))
+	chunk_ready.emit(rec.c)
 
 
 # ---- which part of each chunk is shown -------------------------------------------------------------------------------------------------------
@@ -651,6 +673,8 @@ func _unload_step() -> void:
 			(rec.node as Node3D).queue_free()
 			chunks.erase(c)
 			stats.freed += 1
+			if rec.near_state == 2:
+				chunk_freed.emit(c)
 			return                                  # one per step, so freeing is spread over frames
 		if rec.near_state == 2 and d > NEAR_UNLOAD_RADIUS:
 			(rec.near_node as Node3D).queue_free()
@@ -658,6 +682,7 @@ func _unload_step() -> void:
 			rec.near_state = 0
 			rec.groups = {}
 			stats.freed += 1
+			chunk_freed.emit(c)
 			return
 
 

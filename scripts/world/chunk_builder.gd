@@ -229,7 +229,7 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 			var wild := plan.terrain.wildness(x, z)
 			var col := plan.terrain.lawn_colour(x, z, wild) * _floor_tint(x, z)
 			var earth := _earth_at(x, z, nrm.y)
-			if not plan.occ.has(x, z, OccGrid.ROAD | OccGrid.LOT | OccGrid.BUILDING | OccGrid.PAVED):
+			if not plan.occ.has(x, z, OccGrid.ROAD | OccGrid.LOT | OccGrid.BUILDING | OccGrid.PAVED | OccGrid.WATER):
 				var field := plan.field_at(x, z)                       # crops and ploughed earth in the farmland
 				col *= field.tint as Color
 				earth = maxf(earth, float(field.earth))
@@ -241,9 +241,13 @@ func _terrain(c: Vector2i, out: Dictionary, far: bool) -> void:
 			b.vertex(Vector3(x, h[k], z), nrm, Vector2(x, z), col)
 			if not far:
 				map[j * n + i] = h[k]
-				# the lake is too deep to wade: where it is more than knee-deep there is an invisible cliff for the player's body (solid layer)
-				var deep := not plan.lake.is_empty() and h[k] < float(plan.lake.level) - 0.45 and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r)
-				lake_map[j * n + i] = float(plan.lake.level) + 6.0 if deep else -40.0
+				# water too deep to wade: where it is more than knee-deep there is an invisible cliff for the player's body (solid layer)
+				# (on a steep bank the ground drops several decimetres from one 2 m sample to the next, so the wall starts earlier there: the first sample
+				# it covers is never more than about 65 cm under)
+				var water := plan.water_at(x, z)
+				var rise := maxf(maxf(absf(h[k + 1] - h[k]), absf(h[k] - h[k - 1])), maxf(absf(h[k + m] - h[k]), absf(h[k] - h[k - m])))
+				var deep := not water.is_empty() and h[k] < float(water.level) - maxf(0.55 - rise, 0.0)
+				lake_map[j * n + i] = float(water.level) + 6.0 if deep else -40.0
 				any_deep = any_deep or deep
 	for j in cells:
 		for i in cells:
@@ -268,11 +272,9 @@ func _floor_tint(x: float, z: float) -> Color:
 	return Color(1.0, 1.0, 1.0).lerp(Color(0.8, 0.86, 0.74), f)
 
 
-# Is this point under the lake? (the lake's footprint in the occupancy grid is smaller than its water, so plants and rocks check the level too)
+# Is this point under a lake or pond? (a water's footprint in the occupancy grid is smaller than its water, so plants and rocks check the level too)
 func _underwater(x: float, z: float, y: float) -> bool:
-	if plan.lake.is_empty():
-		return false
-	return y < float(plan.lake.level) + 0.3 and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r)
+	return plan.is_underwater(x, z, y)
 
 
 # How much of the terrain at this point is earth and leaf litter rather than lawn (0..1): deep in woods, on steep ground, and by the water.
@@ -283,9 +285,10 @@ func _earth_at(x: float, z: float, ny: float) -> float:
 	var creek := plan.creek_distance(Vector2(x, z))
 	if creek < 12.0:
 		earth = maxf(earth, 0.75 * (1.0 - Geo.smoothstep01((creek - float(plan.creek.half) - 1.0) / 6.0)))
-	if not plan.lake.is_empty() and Vector2(x, z).distance_to(plan.lake.c) < float(plan.lake.r):
+	var water := plan.water_at(x, z)
+	if not water.is_empty():
 		var h := plan.terrain.height(x, z)
-		earth = maxf(earth, 0.85 * Geo.smoothstep01((float(plan.lake.level) + 1.4 - h) / 1.4))
+		earth = maxf(earth, 0.85 * Geo.smoothstep01((float(water.level) + 1.4 - h) / 1.4))
 	return earth
 
 
@@ -447,25 +450,26 @@ func _water(c: Vector2i, out: Dictionary, items: Dictionary, far: bool) -> void:
 			var yb := level[k + 1] - 0.01
 			var p := [Vector3(a.x + n.x, ya, a.y + n.y), Vector3(a.x - n.x, ya, a.y - n.y), Vector3(b.x - n.x, yb, b.y - n.y), Vector3(b.x + n.x, yb, b.y + n.y)]
 			batch.add_quad(p, Vector3.UP, [Vector2(cum[k], -hw), Vector2(cum[k], hw), Vector2(cum[k + 1], hw), Vector2(cum[k + 1], -hw)], col)
-	# the lake: the part of the disc inside this chunk
-	if not plan.lake.is_empty():
-		var centre: Vector2 = plan.lake.c
-		var reach: float = float(plan.lake.r) * 0.82
-		var x0 := c.x * CS
-		var z0 := c.y * CS
-		var rect := PackedVector2Array([Vector2(x0, z0), Vector2(x0 + CS, z0), Vector2(x0 + CS, z0 + CS), Vector2(x0, z0 + CS)])
+	# the lake and the ponds: the part of each disc inside this chunk
+	var x0 := c.x * CS
+	var z0 := c.y * CS
+	var rect := PackedVector2Array([Vector2(x0, z0), Vector2(x0 + CS, z0), Vector2(x0 + CS, z0 + CS), Vector2(x0, z0 + CS)])
+	for w: Dictionary in plan.waters:
+		var centre: Vector2 = w.c
+		var reach: float = float(w.r) * (0.82 if w.kind == "lake" else 0.92)
 		var nearest := Vector2(clampf(centre.x, x0, x0 + CS), clampf(centre.y, z0, z0 + CS))
-		if nearest.distance_to(centre) < reach:
-			var disc := PackedVector2Array()
-			for k in 40:
-				disc.append(centre + Vector2.from_angle(TAU * k / 40.0) * reach)
-			for poly: PackedVector2Array in Geometry2D.intersect_polygons(rect, disc):
-				var tris := Geometry2D.triangulate_polygon(poly)
-				var base := batch.vertex_count()
-				for q in poly:
-					batch.vertex(Vector3(q.x, plan.lake.level, q.y), Vector3.UP, q, col)
-				for t in range(0, tris.size(), 3):
-					batch.tri_facing(base + tris[t], base + tris[t + 1], base + tris[t + 2], Vector3.UP)
+		if nearest.distance_to(centre) >= reach:
+			continue
+		var disc := PackedVector2Array()
+		for k in 40:
+			disc.append(centre + Vector2.from_angle(TAU * k / 40.0) * reach)
+		for poly: PackedVector2Array in Geometry2D.intersect_polygons(rect, disc):
+			var tris := Geometry2D.triangulate_polygon(poly)
+			var base := batch.vertex_count()
+			for q in poly:
+				batch.vertex(Vector3(q.x, w.level, q.y), Vector3.UP, q, col)
+			for t in range(0, tris.size(), 3):
+				batch.tri_facing(base + tris[t], base + tris[t + 1], base + tris[t + 2], Vector3.UP)
 
 
 # The deck of every bridge in this chunk: a thick slab under the road, and a solid parapet along each side.
@@ -1066,9 +1070,6 @@ func _wild_plants(c: Vector2i, under: bool) -> Array:
 	var half := WorldPlan.HALF
 	var occ := plan.occ
 	var blockers := OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR
-	var lake_c: Vector2 = plan.lake.c if not plan.lake.is_empty() else Vector2(1e9, 1e9)
-	var lake_r: float = float(plan.lake.r) if not plan.lake.is_empty() else 0.0
-	var lake_level: float = float(plan.lake.level) if not plan.lake.is_empty() else -1e9
 	for jz in cells:
 		for jx in cells:
 			var cx := c.x * cells + jx
@@ -1093,7 +1094,7 @@ func _wild_plants(c: Vector2i, under: bool) -> Array:
 			if occ.has(x, z, blockers) or occ.has(x + 2.2, z, blockers) or occ.has(x - 2.2, z, blockers) or occ.has(x, z + 2.2, blockers) or occ.has(x, z - 2.2, blockers):
 				continue
 			var y := plan.terrain.height(x, z)
-			if y < lake_level + 0.35 and Vector2(x, z).distance_to(lake_c) < lake_r:
+			if plan.is_underwater(x, z, y, 0.35):
 				continue
 			var mix := plan.tree_mix_at(x, z)
 			var yaw := Geo.hash01(cx, cz, 109) * TAU
@@ -1204,6 +1205,7 @@ func _wild(c: Vector2i, out: Dictionary, mm: Dictionary) -> void:
 			var mx := (cx + 0.5) * WILD_CELL
 			var mz := (cz + 0.5) * WILD_CELL
 			_wild_prop(c, cx, cz, mx, mz, out, prop_batch)
+			_add_reeds(cx, cz, mm)
 			var g := plan.grass_density_at(mx, mz)
 			if g < 0.05 or occ.has(mx, mz, OccGrid.ROAD | OccGrid.BUILDING | OccGrid.LOT | OccGrid.WATER | OccGrid.PAVED | OccGrid.CLEAR):
 				continue
@@ -1322,6 +1324,20 @@ func _add_tree(out: Dictionary, mm: Dictionary, kind: String, pos: Vector3, yaw:
 	var radius: float = float(info.get("trunk_radius", 0.0)) * scale
 	if radius > 0.0:
 		out.solid.append({"shape": _cylinder_shape(radius), "xf": Transform3D(Basis(), pos + Vector3(0, 1.5, 0))})
+
+
+# Tall tufts standing in the shallows at the edge of a lake or pond (the ordinary grass tuft, grown big), a few tries per 4 m cell.
+func _add_reeds(cx: int, cz: int, mm: Dictionary) -> void:
+	var w := plan.water_at((cx + 0.5) * WILD_CELL, (cz + 0.5) * WILD_CELL)
+	if w.is_empty():
+		return
+	var level: float = w.level
+	for k in 5:
+		var x := (cx + Geo.hash01(cx, cz, 301 + k * 2)) * WILD_CELL
+		var z := (cz + Geo.hash01(cx, cz, 302 + k * 2)) * WILD_CELL
+		var y := plan.terrain.height(x, z)
+		if y > level - 0.3 and y < level + 0.45 and plan.water_at(x, z) == w:
+			_add_grass(mm, Vector3(x, y, z), 1.5 + 1.0 * Geo.hash01(cx, cz, 311 + k), Geo.hash01(cx, cz, 317 + k) * TAU)
 
 
 func _add_grass(mm: Dictionary, pos: Vector3, scale: float, yaw: float) -> void:
